@@ -23,7 +23,6 @@ void mountLoan(Router router, AppDatabase db) {
     ..get('/api/notices', (Request request) => _notices(request, db))
     ..get('/api/projects/<id>/loan', (Request request, String id) => _loan(request, db, id))
     ..post('/api/projects/<id>/sources', (Request request, String id) => _addSource(request, db, id))
-    ..post('/api/projects/<id>/bank', (Request request, String id) => _connectBank(request, db, id))
     ..post('/api/projects/<id>/budget/import', (Request request, String id) => _import(request, db, id))
     ..post('/api/projects/<id>/budget/copy', (Request request, String id) => _copyBudget(request, db, id))
     ..post('/api/budget-templates', (Request request) => _saveTemplate(request, db))
@@ -373,58 +372,6 @@ Future<void> _ensureChecklist(AppDatabase db, String projectId) async {
       },
     );
   }
-}
-
-Future<Response> _connectBank(Request request, AppDatabase db, String id) async {
-  final opened = await _user(request, db);
-  if (opened is Response) return opened;
-  if (!RegExp(_uuid).hasMatch(id)) return jsonError(404, 'not_found', 'Объект не найден.');
-  final parsed = await _body(request);
-  if (parsed is Response) return parsed;
-  final json = parsed as Map<String, dynamic>;
-  final inn = (json['inn'] as String? ?? '').trim();
-  if (!RegExp(r'^\d{9}$').hasMatch(inn)) {
-    return jsonError(400, 'validation', 'Укажите ИНН банка из девяти цифр.');
-  }
-  final userId = opened as String;
-  final allowed = await db.pool.execute(
-    Sql.named('''
-      SELECT c.name AS developer, c.is_demo AS demo
-      FROM projects p
-      JOIN companies c ON c.id = p.company_id
-      JOIN project_members m ON m.project_id = p.id
-      WHERE p.id = @id::uuid AND m.user_id = @user::uuid
-        AND m.role IN ('director', 'developer')
-    '''),
-    parameters: {'id': id, 'user': userId},
-  );
-  if (allowed.isEmpty) return jsonError(403, 'forbidden', 'Подключить банк может застройщик этого объекта.');
-  final gate = allowed.first.toColumnMap();
-  final bank = await db.owner.execute(
-    Sql.named('''
-      SELECT c.id::text
-      FROM companies c
-      JOIN bank_profiles b ON b.company_id = c.id
-      WHERE c.inn = @inn AND c.is_demo = @demo
-    '''),
-    parameters: {'inn': inn, 'demo': gate['demo'] == true},
-  );
-  if (bank.isEmpty) return jsonError(404, 'not_found', 'Такого банка в iBuild нет.');
-  final linked = await db.owner.execute(
-    Sql.named('''
-      INSERT INTO project_facilities (project_id, bank_id, developer_name, credit_limit)
-      VALUES (@project::uuid, @bank::uuid, @developer, 0)
-      ON CONFLICT (project_id, bank_id) DO NOTHING
-      RETURNING id::text
-    '''),
-    parameters: {
-      'project': id,
-      'bank': bank.first[0],
-      'developer': gate['developer'],
-    },
-  );
-  if (linked.isEmpty) return jsonError(409, 'conflict', 'Этот банк уже подключён к объекту.');
-  return jsonResponse(201, {'id': linked.first[0], 'bankId': bank.first[0]});
 }
 
 Future<Response> _addSource(Request request, AppDatabase db, String id) async {

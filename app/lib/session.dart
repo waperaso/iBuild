@@ -55,6 +55,20 @@ class SessionController extends ChangeNotifier {
     }
   }
 
+  /// Reads the signed-in person again, so the counters of a bank's menu follow
+  /// its work without signing in anew. Quiet when it fails.
+  Future<void> refreshUser() async {
+    if (user == null) return;
+    try {
+      final fresh = await api.me();
+      if (fresh == null) return;
+      user = fresh;
+      notifyListeners();
+    } catch (_) {
+      // The badge is a convenience; a failure must not disturb the screen.
+    }
+  }
+
   Future<void> restore() async {
     try {
       user = await api.me();

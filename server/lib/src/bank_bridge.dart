@@ -119,13 +119,26 @@ Future<void> _sync(Session tx, String requestId) async {
 
   final facilityRows = await tx.execute(
     Sql.named('''
-      SELECT bank_id::text AS bank_id,
-             to_char(credit_limit - issued_amount, $bankMoneyFormat) AS limit_left,
-             funding_paused
-      FROM project_facilities WHERE project_id = @project::uuid
-      ORDER BY bank_id LIMIT 1
+      SELECT f.bank_id::text AS bank_id,
+             to_char(f.credit_limit - f.issued_amount, $bankMoneyFormat) AS limit_left,
+             f.funding_paused
+      FROM project_facilities f
+      WHERE f.project_id = @project::uuid
+      -- An object can have several banks. A tranche stays with the bank that
+      -- already has it; otherwise it goes to the bank of the loan it is paid
+      -- from; an object with one bank behaves as before.
+      ORDER BY
+        EXISTS (SELECT 1 FROM bank_tranches t WHERE t.request_id = @id::uuid AND t.bank_id = f.bank_id) DESC,
+        COALESCE((
+          SELECT sum(u.amount) FROM draw_source_uses u
+          JOIN funding_sources s ON s.id = u.source_id
+          WHERE u.request_id = @id::uuid AND s.bank_id = f.bank_id
+        ), 0) DESC,
+        f.credit_limit DESC,
+        f.bank_id
+      LIMIT 1
     '''),
-    parameters: {'project': projectId},
+    parameters: {'project': projectId, 'id': requestId},
   );
   if (facilityRows.isEmpty) return;
   final facility = facilityRows.first.toColumnMap();

@@ -15,6 +15,7 @@ import 'passwords.dart';
 import 'admin.dart';
 import 'bank.dart';
 import 'bank_bridge.dart';
+import 'credit_applications.dart';
 import 'demo.dart';
 import 'mailbox.dart';
 import 'vault.dart';
@@ -61,6 +62,7 @@ Handler buildHandler({required AppDatabase db, required AppEnv env}) {
   mountDrawDocuments(router, db, env);
   mountModeration(router, db, env);
   mountBank(router, db);
+  mountCreditApplications(router, db, env);
   mountAdmin(router, db);
   mountMailbox(router, db);
   mountRegistration(router, db, env);

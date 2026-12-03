@@ -875,6 +875,20 @@ class FakeApi implements Api {
     return jsonAnswers[path] ?? {'ok': true};
   }
 
+  @override
+  Future<Map<String, dynamic>> sendJson(String method, String path, [Map<String, Object?>? body]) async {
+    jsonCalls.add(('$method $path', body));
+    if (bankFails) throw const ApiException(500, 'Ошибка сервера');
+    return jsonAnswers['$method $path'] ?? {'ok': true};
+  }
+
+  @override
+  Future<Map<String, dynamic>> uploadBytes(String path, Uint8List bytes) async {
+    jsonCalls.add(('UPLOAD $path', {'size': bytes.length}));
+    if (bankFails) throw const ApiException(500, 'Ошибка сервера');
+    return jsonAnswers['UPLOAD $path'] ?? {'id': 'file-1'};
+  }
+
   List<BankJournalEntry> bankJournalEntries = const [];
 
   @override

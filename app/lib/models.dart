@@ -53,6 +53,7 @@ class BankProfile {
     required this.queueCount,
     required this.trancheCount,
     required this.waitingAmount,
+    this.applicationsNew = 0,
   });
 
   final String id;
@@ -65,6 +66,9 @@ class BankProfile {
   final int trancheCount;
   final String waitingAmount;
 
+  /// Financing applications that came to the bank and nobody opened yet.
+  final int applicationsNew;
+
   factory BankProfile.fromJson(Map<String, dynamic> json) {
     return BankProfile(
       id: json['id'] as String,
@@ -76,6 +80,7 @@ class BankProfile {
       queueCount: json['queueCount'] as int? ?? 0,
       trancheCount: json['trancheCount'] as int? ?? 0,
       waitingAmount: json['waitingAmount'] as String? ?? '0.00',
+      applicationsNew: json['applicationsNew'] as int? ?? 0,
     );
   }
 }

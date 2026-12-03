@@ -8,6 +8,7 @@ import 'screens/bank/bank_sections.dart';
 import 'screens/bank/queue_screen.dart';
 import 'screens/bank/tranche_screen.dart';
 import 'screens/dashboard_screen.dart';
+import 'screens/financing_screens.dart';
 import 'screens/inspections_screen.dart';
 import 'screens/draw_wizard_screen.dart';
 import 'screens/login_screen.dart';
@@ -50,6 +51,7 @@ bool _developerPath(String path) {
     '/queue',
     '/moderation',
     '/applications',
+    '/financing',
   ];
   for (final root in roots) {
     if (path == root || path.startsWith('$root/')) return true;
@@ -202,6 +204,13 @@ GoRouter buildRouter(SessionController session) {
             },
           ),
           GoRoute(
+            path: '/financing/:id',
+            pageBuilder: (context, state) => _instant(
+              state,
+              FinancingApplicationScreen(id: state.pathParameters['id']!),
+            ),
+          ),
+          GoRoute(
             path: '/projects/:id/draw',
             pageBuilder: (context, state) => _instant(
               state,
@@ -281,6 +290,17 @@ GoRouter buildRouter(SessionController session) {
           GoRoute(
             path: '/bank/queue',
             pageBuilder: (context, state) => _instant(state, const BankQueueScreen()),
+          ),
+          GoRoute(
+            path: '/bank/applications',
+            pageBuilder: (context, state) => _instant(state, const BankApplicationsScreen()),
+          ),
+          GoRoute(
+            path: '/bank/applications/:id',
+            pageBuilder: (context, state) => _instant(
+              state,
+              BankApplicationScreen(id: state.pathParameters['id']!),
+            ),
           ),
           GoRoute(
             path: '/bank/portfolio',

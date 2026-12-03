@@ -1603,4 +1603,180 @@ const _knownMessages = <_Row>[
     'EXIF and device coordinates do not match.',
     'EXIF va qurilma koordinatalari mos kelmaydi.',
   ),
+  // Financing applications
+  (
+    'Сумма — положительное число, до двух знаков после запятой.',
+    'The amount is a positive number with up to two decimals.',
+    'Summa — musbat son, verguldan keyin ikki xonagacha.',
+  ),
+  (
+    'Собственные средства — число, до двух знаков после запятой.',
+    'Own funds is a number with up to two decimals.',
+    'O‘z mablag‘i — son, verguldan keyin ikki xonagacha.',
+  ),
+  (
+    'Срок — целое число месяцев от 1 до 360.',
+    'The term is a whole number of months from 1 to 360.',
+    'Muddat — 1 dan 360 gacha butun oylar soni.',
+  ),
+  (
+    'Доля работ за свои средства — число от 0 до 100.',
+    'The share of works built with own funds is a number from 0 to 100.',
+    'O‘z mablag‘i hisobiga bajarilgan ishlar ulushi — 0 dan 100 gacha son.',
+  ),
+  (
+    'Дата договора — в формате ГГГГ-ММ-ДД.',
+    'The agreement date must be in YYYY-MM-DD format.',
+    'Shartnoma sanasi YYYY-MM-DD formatida bo‘lishi kerak.',
+  ),
+  (
+    'Выберите банки.',
+    'Choose the banks.',
+    'Banklarni tanlang.',
+  ),
+  (
+    'Выберите банки из списка.',
+    'Choose the banks from the list.',
+    'Banklarni ro‘yxatdan tanlang.',
+  ),
+  (
+    'Действующий кредит подтверждает один банк.',
+    'An existing credit is confirmed by one bank.',
+    'Amaldagi kreditni bitta bank tasdiqlaydi.',
+  ),
+  (
+    'Не удалось прочитать запрос.',
+    'The request could not be read.',
+    'So‘rovni o‘qib bo‘lmadi.',
+  ),
+  (
+    'Выберите: новый кредит или подтверждение действующего.',
+    'Choose a new credit or confirming an existing one.',
+    'Tanlang: yangi kredit yoki amaldagisini tasdiqlash.',
+  ),
+  (
+    'Отправленную заявку изменить нельзя.',
+    'A sent application cannot be changed.',
+    'Yuborilgan arizani o‘zgartirib bo‘lmaydi.',
+  ),
+  (
+    'Отправленную заявку нельзя удалить — её можно отозвать.',
+    'A sent application cannot be deleted; you can withdraw it.',
+    'Yuborilgan arizani o‘chirib bo‘lmaydi — uni qaytarib olish mumkin.',
+  ),
+  (
+    'Документы добавляются в черновик или когда банк запросил дополнительные.',
+    'Papers are added to a draft, or when the bank asks for more.',
+    'Hujjatlar qoralamaga yoki bank qo‘shimcha so‘raganda qo‘shiladi.',
+  ),
+  (
+    'Неизвестный вид документа.',
+    'Unknown kind of paper.',
+    'Noma’lum hujjat turi.',
+  ),
+  (
+    'Подойдёт PDF или фото (JPEG, PNG, WebP).',
+    'Use a PDF or a photo (JPEG, PNG, WebP).',
+    'PDF yoki foto (JPEG, PNG, WebP) mos keladi.',
+  ),
+  (
+    'Слишком много файлов. Объедините их в один PDF.',
+    'Too many files. Join them into one PDF.',
+    'Fayllar juda ko‘p. Ularni bitta PDF ga birlashtiring.',
+  ),
+  (
+    'Этот файл уже у банка — удалить его нельзя.',
+    'The bank already has this file; it cannot be removed.',
+    'Bu fayl allaqachon bankda — uni o‘chirib bo‘lmaydi.',
+  ),
+  (
+    'Заявка уже отправлена.',
+    'The application is already sent.',
+    'Ariza allaqachon yuborilgan.',
+  ),
+  (
+    'Подтвердите согласие на передачу данных в выбранные банки.',
+    'Confirm your consent to pass the data to the chosen banks.',
+    'Ma’lumotlarni tanlangan banklarga berishga roziligingizni tasdiqlang.',
+  ),
+  (
+    'Выберите хотя бы один банк.',
+    'Choose at least one bank.',
+    'Kamida bitta bankni tanlang.',
+  ),
+  (
+    'Укажите сумму кредита.',
+    'Enter the credit amount.',
+    'Kredit summasini kiriting.',
+  ),
+  (
+    'Укажите срок кредита в месяцах.',
+    'Enter the credit term in months.',
+    'Kredit muddatini oylarda kiriting.',
+  ),
+  (
+    'Опишите цель кредита.',
+    'Describe the purpose of the credit.',
+    'Kredit maqsadini yozing.',
+  ),
+  (
+    'Укажите номер и дату кредитного договора.',
+    'Enter the number and date of the credit agreement.',
+    'Kredit shartnomasi raqami va sanasini kiriting.',
+  ),
+  (
+    'Укажите телефон для связи с банком.',
+    'Enter a phone number for the bank to reach you.',
+    'Bank siz bilan bog‘lanishi uchun telefon raqamini kiriting.',
+  ),
+  (
+    'Банк сейчас ничего не запрашивал.',
+    'The bank has not asked for anything now.',
+    'Bank hozir hech narsa so‘ramagan.',
+  ),
+  (
+    'Приложите документы или напишите ответ банку.',
+    'Attach the papers or write an answer to the bank.',
+    'Hujjatlarni ilova qiling yoki bankka javob yozing.',
+  ),
+  (
+    'Эту заявку уже нельзя отозвать.',
+    'This application can no longer be withdrawn.',
+    'Bu arizani endi qaytarib olib bo‘lmaydi.',
+  ),
+  (
+    'По этой заявке решение уже принято.',
+    'This application is already decided.',
+    'Bu ariza bo‘yicha qaror allaqachon qabul qilingan.',
+  ),
+  (
+    'Напишите, какие документы или сведения нужны.',
+    'Write which papers or details are needed.',
+    'Qaysi hujjatlar yoki ma’lumotlar kerakligini yozing.',
+  ),
+  (
+    'Запрос уже отправлен — ждём ответа застройщика.',
+    'The request is already sent; waiting for the developer.',
+    'So‘rov allaqachon yuborilgan — quruvchining javobini kutyapmiz.',
+  ),
+  (
+    'Укажите одобренный лимит.',
+    'Enter the approved limit.',
+    'Ma’qullangan limitni kiriting.',
+  ),
+  (
+    'Укажите основание: номер и дату решения кредитного комитета или договора.',
+    'Enter the basis: the number and date of the credit committee decision or the agreement.',
+    'Asosni kiriting: kredit qo‘mitasi qarori yoki shartnomaning raqami va sanasi.',
+  ),
+  (
+    'Срок освоения — дата в формате ГГГГ-ММ-ДД.',
+    'The use-by date must be in YYYY-MM-DD format.',
+    'O‘zlashtirish muddati YYYY-MM-DD formatidagi sana bo‘lishi kerak.',
+  ),
+  (
+    'Укажите причину отказа — застройщик её увидит.',
+    'Give the reason for declining; the developer will see it.',
+    'Rad etish sababini kiriting — quruvchi uni ko‘radi.',
+  ),
 ];

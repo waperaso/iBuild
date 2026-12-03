@@ -431,11 +431,21 @@ void main() {
     );
     expect(membership.single[0], 'heads');
 
-    expect((await director.post('/api/projects/$projectId/bank', {'inn': '123'})).status, 400);
-    expect((await director.post('/api/projects/$projectId/bank', {'inn': '309000111'})).status, 404);
-    final linked = await director.post('/api/projects/$projectId/bank', {'inn': '200111222'});
-    expect(linked.status, 201, reason: linked.json.toString());
-    expect((await director.post('/api/projects/$projectId/bank', {'inn': '200111222'})).status, 409);
+    // A bank is no longer attached by its tax number alone: the director asks the
+    // bank to confirm the credit, and only the bank's decision opens the line.
+    expect((await director.post('/api/projects/$projectId/bank', {'inn': '200111222'})).status, 404);
+    final draft = await director.post('/api/projects/$projectId/financing', {
+      'kind': 'existing',
+      'bankIds': [bankCompany],
+      'agreementNo': 'KD-77',
+      'agreementDate': '2026-10-01',
+      'contactPhone': '+998 90 000 00 00',
+    });
+    expect(draft.status, 201, reason: draft.json.toString());
+    final applicationId = draft.json['id'] as String;
+    final sent = await director.post('/api/credit-applications/$applicationId/submit', {'consent': true});
+    expect(sent.status, 200, reason: sent.json.toString());
+    expect((await director.post('/api/credit-applications/$applicationId/submit', {'consent': true})).status, 409);
 
     final bankUser = (await db.owner.execute("SELECT id::text FROM users WHERE login = 'dilnoza@example.uz'")).first[0]! as String;
     final reset = await admin.post('/api/admin/users/$bankUser/reset-password', {});
@@ -445,6 +455,11 @@ void main() {
     expect((await bankAdmin.post('/api/auth/password', {
       'current': reset.json['password'], 'next': 'Qa-BankAdmin-Pass-1',
     })).status, 200);
+    final confirmed = await bankAdmin.post('/api/bank/applications/$applicationId/approve', {
+      'limit': '400000000',
+      'ref': 'KD-77 от 01.10.2026',
+    });
+    expect(confirmed.status, 200, reason: confirmed.json.toString());
     final headClient = _Client(handler);
     expect((await headClient.login('qa.zero.head', head.json['password'] as String)).status, 200);
     expect((await headClient.post('/api/auth/password', {
