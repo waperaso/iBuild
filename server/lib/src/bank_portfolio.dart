@@ -109,7 +109,7 @@ Future<List<Map<String, Object?>>> bankSignals(AppDatabase db, String bankId, {S
       SELECT f.project_id::text AS project_id, p.name AS name, f.funding_paused AS paused,
              f.utilize_until AS until
       FROM project_facilities f JOIN projects p ON p.id = f.project_id
-      WHERE f.bank_id = @bank::uuid AND p.active $filter
+      WHERE f.bank_id = @bank::uuid AND f.retired_at IS NULL AND p.active $filter
     ''',
     params,
   );
@@ -330,7 +330,7 @@ Future<Response> _portfolio(Request request, AppDatabase db) async {
              COALESCE(to_char(sum(f.credit_limit), $bankMoney), '0.00') AS credit_limit,
              COALESCE(to_char(sum(f.issued_amount), $bankMoney), '0.00') AS issued
       FROM project_facilities f JOIN projects p ON p.id = f.project_id
-      WHERE f.bank_id = @bank::uuid AND p.active
+      WHERE f.bank_id = @bank::uuid AND f.retired_at IS NULL AND p.active
     ''',
     {'bank': bank},
   ))
@@ -379,7 +379,8 @@ Future<Response> _portfolio(Request request, AppDatabase db) async {
     '''
       SELECT f.utilize_until AS day, p.name AS name
       FROM project_facilities f JOIN projects p ON p.id = f.project_id
-      WHERE f.bank_id = @bank::uuid AND f.utilize_until >= $bankToday AND f.utilize_until <= $bankToday + 90
+      WHERE f.bank_id = @bank::uuid AND f.retired_at IS NULL
+        AND f.utilize_until >= $bankToday AND f.utilize_until <= $bankToday + 90
       ORDER BY f.utilize_until LIMIT 5
     ''',
     {'bank': bank},
@@ -422,7 +423,7 @@ Future<Response> _setLimit(Request request, AppDatabase db, String id) async {
   }
   final untilParts = until?.split('-') ?? const <String>[];
   final found = await db.owner.execute(
-    Sql.named('SELECT 1 FROM project_facilities WHERE project_id = @project::uuid AND bank_id = @bank::uuid'),
+    Sql.named('SELECT 1 FROM project_facilities WHERE project_id = @project::uuid AND bank_id = @bank::uuid AND retired_at IS NULL'),
     parameters: {'project': id, 'bank': ctx.bankId},
   );
   if (found.isEmpty) return jsonError(404, 'not_found', 'Объект не найден.');
@@ -435,7 +436,7 @@ Future<Response> _setLimit(Request request, AppDatabase db, String id) async {
             ELSE utilize_until
           END
       WHERE project_id = @project::uuid AND bank_id = @bank::uuid
-        AND @limit::numeric >= issued_amount
+        AND retired_at IS NULL AND @limit::numeric >= issued_amount
       RETURNING id::text
     '''),
     parameters: {
@@ -468,7 +469,7 @@ Future<Response> _objects(Request request, AppDatabase db) async {
              (SELECT count(*) FROM bank_tranches t WHERE t.project_id = f.project_id
                 AND t.bank_id = f.bank_id AND t.outcome IS NULL) AS in_work
       FROM project_facilities f JOIN projects p ON p.id = f.project_id
-      WHERE f.bank_id = @bank::uuid AND p.active
+      WHERE f.bank_id = @bank::uuid AND f.retired_at IS NULL AND p.active
       ORDER BY p.name
     ''',
     {'bank': ctx.bankId},
@@ -514,7 +515,7 @@ Future<Response> _object(Request request, AppDatabase db, String id) async {
              p.company_id::text AS developer_id, c.contact AS contact
       FROM project_facilities f JOIN projects p ON p.id = f.project_id
       JOIN companies c ON c.id = p.company_id
-      WHERE f.bank_id = @bank::uuid AND f.project_id = @id::uuid
+      WHERE f.bank_id = @bank::uuid AND f.project_id = @id::uuid AND f.retired_at IS NULL
     ''',
     {'bank': ctx.bankId, 'id': id},
   );
@@ -615,7 +616,7 @@ Future<Response> _remind(Request request, AppDatabase db, String id) async {
   if (!bankIsUuid(id)) return jsonError(404, 'not_found', 'Не найдено');
   final exists = await bankRows(
     db,
-    'SELECT 1 FROM project_facilities WHERE project_id = @id::uuid AND bank_id = @bank::uuid',
+    'SELECT 1 FROM project_facilities WHERE project_id = @id::uuid AND bank_id = @bank::uuid AND retired_at IS NULL',
     {'id': id, 'bank': ctx.bankId},
   );
   if (exists.isEmpty) return jsonError(404, 'not_found', 'Не найдено');
@@ -728,7 +729,7 @@ Future<Response> _inspections(Request request, AppDatabase db) async {
     '''
       SELECT f.project_id::text AS id, p.name AS name
       FROM project_facilities f JOIN projects p ON p.id = f.project_id
-      WHERE f.bank_id = @bank::uuid AND p.active ORDER BY p.name
+      WHERE f.bank_id = @bank::uuid AND f.retired_at IS NULL AND p.active ORDER BY p.name
     ''',
     {'bank': ctx.bankId},
   );
@@ -769,7 +770,7 @@ Future<Response> _planInspection(Request request, AppDatabase db) async {
   }
   final exists = await bankRows(
     db,
-    'SELECT 1 FROM project_facilities WHERE project_id = @id::uuid AND bank_id = @bank::uuid',
+    'SELECT 1 FROM project_facilities WHERE project_id = @id::uuid AND bank_id = @bank::uuid AND retired_at IS NULL',
     {'id': project, 'bank': ctx.bankId},
   );
   if (exists.isEmpty) return jsonError(404, 'not_found', 'Объект не найден');
@@ -1003,7 +1004,7 @@ Future<List<Map<String, Object?>>> bankDeveloperRows(AppDatabase db, String bank
              array_agg(p.name ORDER BY p.name) AS project_names
       FROM project_facilities f JOIN projects p ON p.id = f.project_id
       JOIN companies c ON c.id = p.company_id
-      WHERE f.bank_id = @bank::uuid AND p.active ${developerId == null ? '' : 'AND p.company_id = @dev::uuid'}
+      WHERE f.bank_id = @bank::uuid AND f.retired_at IS NULL AND p.active ${developerId == null ? '' : 'AND p.company_id = @dev::uuid'}
       GROUP BY p.company_id
       ORDER BY min(f.developer_name)
     ''',
@@ -1172,6 +1173,7 @@ Future<Response> _file(Request request, AppDatabase db, String id) async {
     '''
       SELECT 1 FROM project_facilities f JOIN projects p ON p.id = f.project_id
       WHERE f.bank_id = @bank::uuid AND f.project_id = @project::uuid AND p.company_id = @dev::uuid
+        AND f.retired_at IS NULL
     ''',
     {'bank': ctx.bankId, 'project': project, 'dev': id},
   );

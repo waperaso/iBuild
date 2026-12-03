@@ -309,6 +309,114 @@ void main() {
     expect(navoi['note'], 'Пауза до 2027');
     expect((await admin.send('POST', '/api/bank/offer', csrf: true, json: {'accepts': true})).status, 200);
   });
+
+  test('platform assistance waits for developer consent and bank approval; closing keeps history', () async {
+    final developer = Client(handler);
+    final platform = Client(handler);
+    final specialist = Client(handler);
+    final bankAdmin = Client(handler);
+    final otherBank = Client(handler);
+    expect((await developer.login('a.director', password)).status, 200);
+    expect((await platform.login('a.admin', password)).status, 200);
+    expect((await specialist.login('a.observer', password)).status, 200);
+    expect((await bankAdmin.login('a.bankadmin', password)).status, 200);
+    expect((await otherBank.login('b.observer', password)).status, 200);
+    final project = (await developer.send('POST', '/api/projects', csrf: true, json: {
+      'name': 'Объект для сопровождения',
+      'address': 'Ташкент',
+    })).body!['id'] as String;
+    final bank = (await banks(developer))['Банк Навои']!;
+    final start = '/api/admin/financing/$project/assisted-draft';
+    final data = {'bankId': bank, 'agreementNo': 'АС-42', 'agreementDate': '2026-11-01'};
+    expect((await developer.send('POST', start, csrf: true, json: data)).status, 403);
+    final draft = await platform.send('POST', start, csrf: true, json: data);
+    expect(draft.status, 201, reason: '${draft.body}');
+    expect((await platform.send('POST', start, csrf: true, json: data)).status, 409);
+    final id = draft.body!['id'] as String;
+    final view = (await developer.send('GET', '/api/credit-applications/$id')).body!;
+    expect(view['assisted'], true);
+    expect(view['agreement_no'], 'АС-42');
+    expect(view['status'], 'draft');
+    expect((await specialist.send('GET', '/api/bank/applications/$id')).status, 404);
+    expect((await platform.send('POST', '/api/credit-applications/$id/submit', csrf: true, json: {'consent': true})).status, 404);
+    await developer.send('PATCH', '/api/credit-applications/$id', csrf: true, json: {'contactPhone': '+998 71 200 00 01'});
+    expect((await developer.send('POST', '/api/credit-applications/$id/submit', csrf: true, json: {'consent': false})).status, 400);
+    expect((await developer.send('POST', '/api/credit-applications/$id/submit', csrf: true, json: {'consent': true})).status, 200);
+    final before = (await developer.send('GET', '/api/projects/$project/financing')).body!;
+    expect(before['facilities'], isEmpty);
+    final support = await platform.send('GET', '/api/admin/financing?q=АС');
+    expect((support.body!['applications'] as List).singleWhere((a) => (a as Map)['id'] == id)['status'], 'submitted');
+    expect((await specialist.send('POST', '/api/bank/applications/$id/approve', csrf: true, json: {
+      'limit': '5000000000',
+      'ref': 'Кредитный договор АС-42',
+    })).status, 200);
+
+    final facilities = (await platform.send('GET', '/api/admin/financing/$project/facilities')).body!['items'] as List;
+    final facility = (facilities.single as Map)['id'];
+    final correction = await platform.send('POST', '/api/admin/financing/$project/corrections', csrf: true, json: {
+      'facilityId': facility,
+      'reason': 'Ошибочно выбран банк',
+    });
+    expect(correction.status, 201, reason: '${correction.body}');
+    final correctionId = correction.body!['id'];
+    final decision = '/api/bank/connection-corrections/$correctionId/decision';
+    expect((await platform.send('POST', decision, csrf: true, json: {'confirm': true})).status, 404);
+    expect((await specialist.send('POST', decision, csrf: true, json: {'confirm': true})).status, 403);
+    final foreignList = await otherBank.send('GET', '/api/bank/applications?tab=new');
+    expect(foreignList.body!['corrections'], isEmpty);
+    final ownList = await bankAdmin.send('GET', '/api/bank/applications?tab=new');
+    expect((ownList.body!['corrections'] as List).single['id'], correctionId);
+    final draw = (await db.owner.execute(Sql.named('''
+      WITH item AS (
+        INSERT INTO budget_items (project_id, title, planned_amount)
+        VALUES (@project::uuid, 'Проверка блокировки', 1000) RETURNING id
+      )
+      INSERT INTO funding_requests (project_id, budget_item_id, contractor_user_id, author_user_id, amount, status)
+      SELECT @project::uuid, item.id, u.id, u.id, 100, 'draft' FROM item CROSS JOIN users u WHERE u.login = 'a.director'
+      RETURNING id::text
+    '''), parameters: {'project': project})).single[0] as String;
+    await db.owner.execute(Sql.named('''
+      INSERT INTO draw_source_uses (request_id, source_id, amount)
+      SELECT @draw::uuid, s.id, 100 FROM funding_sources s WHERE s.project_id = @p::uuid AND s.bank_id = @b::uuid
+    '''), parameters: {'draw': draw, 'p': project, 'b': bank});
+    final submitDraw = Sql.named("UPDATE funding_requests SET status = 'submitted' WHERE id = @draw::uuid");
+    await db.owner.execute(submitDraw, parameters: {'draw': draw});
+    final blocked = await bankAdmin.send('POST', decision, csrf: true, json: {'confirm': true});
+    expect(blocked.status, 409);
+    expect(blocked.body!['message'], contains('незавершённые транши'));
+    await db.owner.execute(
+      Sql.named("UPDATE funding_requests SET status = 'draft' WHERE id = @draw::uuid"),
+      parameters: {'draw': draw},
+    );
+    final closed = await bankAdmin.send('POST', decision, csrf: true, json: {'confirm': true});
+    expect(closed.status, 200, reason: '${closed.body}');
+    expect((await bankAdmin.send('POST', decision, csrf: true, json: {'confirm': true})).status, 409);
+
+    final after = (await developer.send('GET', '/api/projects/$project/financing')).body!;
+    expect((after['facilities'] as List).single['retired_at'], isNotNull);
+    expect((after['corrections'] as List).single['status'], 'confirmed');
+    expect((await specialist.send('GET', '/api/bank/objects/$project')).status, 404);
+    expect((await specialist.send('GET', '/api/bank/applications/$id')).status, 200);
+    expect((await developer.send('GET', '/api/credit-applications/$id')).body!['status'], 'approved');
+    final retained = await db.owner.execute(
+      Sql.named('SELECT count(*)::int FROM funding_sources WHERE project_id = @p::uuid AND bank_id = @b::uuid'),
+      parameters: {'p': project, 'b': bank},
+    );
+    expect(retained.single[0], 1);
+    await expectLater(
+      db.owner.execute(submitDraw, parameters: {'draw': draw}),
+      throwsA(isA<ServerException>().having((error) => error.constraintName, 'constraint', 'draw_active_financing_connection')),
+    );
+    final unregistered = await platform.send('POST', start, csrf: true, json: {
+      'bankName': 'Банк ещё не зарегистрирован', 'agreementNo': 'АС-43', 'agreementDate': '2026-11-02',
+    });
+    expect(unregistered.status, 201);
+    final unregisteredId = unregistered.body!['id'];
+    final invitedDraft = await developer.send('GET', '/api/credit-applications/$unregisteredId');
+    expect(invitedDraft.body!['suggested_bank_name'], 'Банк ещё не зарегистрирован');
+    expect(invitedDraft.body!['targets'], isEmpty);
+    expect((await developer.send('POST', '/api/credit-applications/$unregisteredId/submit', csrf: true, json: {'consent': true})).status, 400);
+  });
 }
 
 AppEnv _env(String fileRoot) {

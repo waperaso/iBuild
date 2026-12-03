@@ -124,6 +124,9 @@ Future<void> _sync(Session tx, String requestId) async {
              f.funding_paused
       FROM project_facilities f
       WHERE f.project_id = @project::uuid
+        AND (f.retired_at IS NULL OR EXISTS (
+          SELECT 1 FROM bank_tranches t WHERE t.request_id = @id::uuid AND t.bank_id = f.bank_id
+        ))
       -- An object can have several banks. A tranche stays with the bank that
       -- already has it; otherwise it goes to the bank of the loan it is paid
       -- from; an object with one bank behaves as before.

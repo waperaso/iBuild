@@ -622,6 +622,31 @@ void main() {
     expect(find.byKey(const Key('admin-overview-frame')), findsOneWidget);
   });
 
+  testWidgets('platform support prepares an existing credit as a developer draft', (tester) async {
+    final api = FakeApi(user: _platformAdmin())
+      ..jsonAnswers['/api/admin/overview'] = {}
+      ..jsonAnswers['/api/admin/financing'] = {
+        'projects': [{'id': 'project-1', 'name': 'ЖК Навои', 'developer': 'Навои Девелопмент'}],
+        'banks': [{'id': 'bank-1', 'name': 'Банк Навои'}],
+      };
+    await pumpIBuildWith(tester, api);
+    await tester.tap(find.byKey(const Key('nav-admin-financing')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('assist-project-1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('assisted-bank')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Банк Навои').last);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('assisted-agreement-number')), 'АС-42');
+    await tester.enterText(find.byKey(const Key('assisted-agreement-date')), '2026-11-01');
+    await tester.tap(find.widgetWithText(FilledButton, 'Создать черновик'));
+    await tester.pumpAndSettle();
+    final call = api.jsonCalls.singleWhere((c) => c.$1 == '/api/admin/financing/project-1/assisted-draft');
+    expect(call.$2, {'bankId': 'bank-1', 'bankName': '', 'agreementNo': 'АС-42', 'agreementDate': '2026-11-01'});
+    expect(api.jsonCalls.any((c) => c.$1.endsWith('/submit')), isFalse);
+  });
+
   testWidgets('admin users: switch off asks first, a new password is shown once', (tester) async {
     final users = {
       'items': [

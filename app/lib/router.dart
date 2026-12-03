@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 
 import 'brand.dart';
 import 'screens/admin/admin_screens.dart';
+import 'screens/admin/financing_support_screen.dart';
 import 'screens/bank/approval_screen.dart';
 import 'screens/bank/bank_sections.dart';
 import 'screens/bank/queue_screen.dart';
@@ -256,6 +257,10 @@ GoRouter buildRouter(SessionController session) {
           GoRoute(
             path: '/admin/companies',
             pageBuilder: (context, state) => _instant(state, const AdminCompaniesScreen()),
+          ),
+          GoRoute(
+            path: '/admin/financing',
+            pageBuilder: (context, state) => _instant(state, const AdminFinancingSupportScreen()),
           ),
           GoRoute(
             path: '/admin/users',

@@ -21,6 +21,8 @@ String adminActionName(Tx t, String action) {
     'users.active' => t('Изменён доступ пользователя', 'A user’s access changed', 'Foydalanuvchi kirishi o‘zgartirildi'),
     'users' => t('Создан аккаунт', 'An account created', 'Hisob yaratildi'),
     'users.reset-password' => t('Выдан новый пароль', 'A new password issued', 'Yangi parol berildi'),
+    'financing.assisted-draft' => t('Подготовлен черновик кредита', 'A credit draft was prepared', 'Kredit qoralamasi tayyorlandi'),
+    'financing.corrections' => t('Запрошено исправление привязки', 'A connection correction was requested', 'Bog‘lanishni tuzatish so‘raldi'),
     _ => action,
   };
 }

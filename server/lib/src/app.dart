@@ -713,6 +713,9 @@ Middleware _safety(AppEnv env) {
       } on BodyTooLarge {
         return _withHeaders(jsonError(413, 'too_large', 'Файл слишком большой.'), env);
       } on ServerException catch (error, stack) {
+        if (error.constraintName == 'draw_active_financing_connection') {
+          return _withHeaders(jsonError(409, 'conflict', 'Источник кредита закрыт. Выберите действующий источник финансирования.'), env);
+        }
         // Row security said no, or an id in the address is not an id at all:
         // a refusal for the person, never a server failure.
         if (error.code == '42501') {

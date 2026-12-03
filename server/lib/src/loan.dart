@@ -242,7 +242,9 @@ Future<Response> _loan(Request request, AppDatabase db, String id) async {
   final sources = await db.pool.execute(
     Sql.named('''
       SELECT id::text, name, kind, to_char(amount, 'FM999999999999990.00') AS amount
-      FROM funding_sources WHERE project_id = @id::uuid ORDER BY name
+      FROM funding_sources
+      WHERE project_id = @id::uuid AND NOT funding_source_retired(project_id, bank_id)
+      ORDER BY name
     '''),
     parameters: {'id': id},
   );
@@ -732,6 +734,16 @@ Future<Response> _patchDraw(Request request, AppDatabase db, String id) async {
     }
     final sources = json['sources'];
     if (sources is List) {
+      // The editor omits closed sources. Remove their allocations from this
+      // draft when it is saved, and retain every allocation on submitted draws.
+      await session.execute(
+        Sql.named('''
+          DELETE FROM draw_source_uses u USING funding_sources s
+          WHERE u.source_id = s.id AND u.request_id = @request::uuid
+            AND funding_source_retired(s.project_id, s.bank_id)
+        '''),
+        parameters: {'request': id},
+      );
       for (final raw in sources) {
         final source = raw as Map<String, dynamic>;
         final sourceId = (source['sourceId'] as String? ?? '').trim();
@@ -739,12 +751,16 @@ Future<Response> _patchDraw(Request request, AppDatabase db, String id) async {
         await session.execute(
           Sql.named('''
             INSERT INTO draw_source_uses (request_id, source_id, amount)
-            VALUES (@request::uuid, @source::uuid, @amount::numeric)
+            SELECT @request::uuid, s.id, @amount::numeric
+            FROM funding_sources s
+            WHERE s.id = @source::uuid AND s.project_id = @project::uuid
+              AND NOT funding_source_retired(s.project_id, s.bank_id)
             ON CONFLICT (request_id, source_id) DO UPDATE SET amount = EXCLUDED.amount
           '''),
           parameters: {
             'request': id,
             'source': sourceId,
+            'project': projectId,
             'amount': _nonNegative(source['amount']),
           },
         );

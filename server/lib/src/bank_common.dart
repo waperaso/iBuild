@@ -350,6 +350,7 @@ Future<void> bankAudit(
   required String bankId,
   required String action,
   String? trancheId,
+  String? projectId,
   String? userId,
   String actorLabel = '',
   Map<String, Object?> detail = const {},
@@ -360,7 +361,7 @@ Future<void> bankAudit(
       VALUES (
         @bank::uuid,
         @tranche::uuid,
-        (SELECT project_id FROM bank_tranches WHERE id = @tranche::uuid),
+        COALESCE(@project::uuid, (SELECT project_id FROM bank_tranches WHERE id = @tranche::uuid)),
         @user::uuid,
         @label,
         @action,
@@ -370,6 +371,7 @@ Future<void> bankAudit(
     parameters: {
       'bank': bankId,
       'tranche': trancheId,
+      'project': projectId,
       'user': userId,
       'label': actorLabel,
       'action': action,

@@ -5,7 +5,7 @@ import 'package:postgres/postgres.dart';
 import 'package:shelf/shelf.dart';
 import 'package:shelf_router/shelf_router.dart';
 
-import 'bank_common.dart' show BankFailure, bankMoneyFormat;
+import 'bank_common.dart' show BankFailure, bankAudit, bankMoneyFormat;
 import 'bank_data.dart';
 import 'db.dart';
 import 'env.dart';
@@ -15,6 +15,8 @@ import 'money.dart';
 import 'passwords.dart';
 import 'photo_meta.dart' show sha256Bytes;
 import 'requests.dart' show sniff, photoMaxBytes, pdfMaxBytes;
+
+part 'financing_support.dart';
 
 /// Financing applications: a developer sends the papers of an object to one or
 /// several banks on the platform, and the bank answers. Only the bank's own
@@ -141,6 +143,7 @@ List<Map<String, Object?>> _docList(String? kind) => [
     ];
 
 void mountCreditApplications(Router router, AppDatabase db, AppEnv env) {
+  _mountFinancingSupport(router, db);
   router
     ..get('/api/banks', (Request r) => _catalog(r, db))
     ..get('/api/projects/<id>/financing', (Request r, String id) => _financing(r, db, id))
@@ -167,7 +170,13 @@ void mountCreditApplications(Router router, AppDatabase db, AppEnv env) {
 /// New applications waiting for [bankId], for the badge of the bank's menu.
 Future<int> bankNewApplications(AppDatabase db, String bankId) async {
   final rows = await db.owner.execute(
-    Sql.named("SELECT count(*)::int FROM credit_applications WHERE bank_id = @bank::uuid AND status = 'submitted'"),
+    Sql.named('''
+      SELECT (
+        (SELECT count(*) FROM credit_applications WHERE bank_id = @bank::uuid AND status = 'submitted')
+        + (SELECT count(*) FROM bank_connection_corrections r JOIN project_facilities f ON f.id = r.facility_id
+           WHERE f.bank_id = @bank::uuid AND r.status = 'pending')
+      )::int
+    '''),
     parameters: {'bank': bankId},
   );
   return rows.first[0]! as int;
@@ -250,11 +259,11 @@ Future<void> _event(
   );
 }
 
-Future<List<String>> _bankRecipients(AppDatabase db, String bankId) async {
+Future<List<String>> _bankRecipients(AppDatabase db, String bankId, {Set<String> roles = _bankWriters}) async {
   final rows = await bankRows(
     db,
-    "SELECT user_id::text AS id FROM bank_staff WHERE bank_id = @bank::uuid AND active AND role IN ('specialist', 'head', 'admin')",
-    {'bank': bankId},
+    'SELECT user_id::text AS id FROM bank_staff WHERE bank_id = @bank::uuid AND active AND role = ANY(@roles::text[])',
+    {'bank': bankId, 'roles': roles.toList()},
   );
   return [for (final r in rows) r['id']! as String];
 }
@@ -323,7 +332,7 @@ Future<Response> _financing(Request request, AppDatabase db, String projectId) a
     '''
       SELECT f.id::text AS id, f.bank_id::text AS bank_id, c.name AS bank,
              to_char(f.credit_limit, $_money) AS limit, to_char(f.issued_amount, $_money) AS issued,
-             f.utilize_until AS until, f.funding_paused AS paused
+             f.utilize_until AS until, f.funding_paused AS paused, f.retired_at AS retired_at
       FROM project_facilities f JOIN companies c ON c.id = f.bank_id
       WHERE f.project_id = @project::uuid
       ORDER BY c.name
@@ -339,7 +348,8 @@ Future<Response> _financing(Request request, AppDatabase db, String projectId) a
              a.submitted_at AS submitted_at, a.decided_at AS decided_at,
              a.info_request AS info_request, a.decision_note AS decision_note,
              to_char(a.approved_limit, $_money) AS approved_limit, a.approved_until AS approved_until,
-             a.updated_at AS updated_at,
+             a.updated_at AS updated_at, a.assisted, a.suggested_bank_name,
+             cardinality(a.target_bank_ids) > 0 AS bank_selected,
              (SELECT array_agg(b.name ORDER BY b.name) FROM companies b WHERE b.id = ANY (a.target_bank_ids)) AS targets
       FROM credit_applications a LEFT JOIN companies c ON c.id = a.bank_id
       WHERE a.project_id = @project::uuid
@@ -352,6 +362,7 @@ Future<Response> _financing(Request request, AppDatabase db, String projectId) a
     'facilities': facilities,
     'applications': applications,
     'docs': _docList(null),
+    'corrections': await _correctionRows(db, 'f.project_id = @project::uuid', {'project': projectId}),
   });
 }
 
@@ -542,13 +553,15 @@ Future<Map<String, Object?>> _details(AppDatabase db, String id, {required bool 
              a.escrow_note AS escrow_note, a.registry_id AS registry_id,
              a.agreement_no AS agreement_no, a.agreement_date AS agreement_date,
              a.contact_name AS contact_name, a.contact_phone AS contact_phone,
+             a.assisted, a.suggested_bank_name,
              a.consent_at AS consent_at, a.consent_version AS consent_version, a.consent_text AS consent_text,
              COALESCE(cu.name, '') AS consent_by,
              a.submitted_at AS submitted_at, a.info_request AS info_request,
              a.decided_at AS decided_at, COALESCE(du.name, '') AS decided_by,
              a.decision_ref AS decision_ref, a.decision_note AS decision_note,
              to_char(a.approved_limit, $_money) AS approved_limit, a.approved_until AS approved_until,
-             a.created_at AS created_at, a.updated_at AS updated_at
+             a.created_at AS created_at, a.updated_at AS updated_at,
+             (SELECT f.retired_at FROM project_facilities f WHERE f.id = a.facility_id) AS retired_at
       FROM credit_applications a
       JOIN projects p ON p.id = a.project_id
       JOIN companies d ON d.id = a.developer_id
@@ -1066,7 +1079,19 @@ Future<Response> _bankList(Request request, AppDatabase db) async {
     {'bank': ctx.bankId},
   ))
       .first;
-  return bankOk({'tab': tab, 'counts': counts, 'items': rows, 'canAnswer': _bankWriters.contains(ctx.actor.role)});
+  final corrections = switch (tab) {
+    'new' => await _correctionRows(db, "f.bank_id = @bank::uuid AND r.status = 'pending'", {'bank': ctx.bankId}),
+    'done' => await _correctionRows(db, "f.bank_id = @bank::uuid AND r.status <> 'pending'", {'bank': ctx.bankId}),
+    _ => const <Map<String, Object?>>[],
+  };
+  return bankOk({
+    'tab': tab,
+    'counts': counts,
+    'items': rows,
+    'canAnswer': _bankWriters.contains(ctx.actor.role),
+    'corrections': corrections,
+    'canDecideCorrections': _correctionBankRoles.contains(ctx.actor.role),
+  });
 }
 
 Future<Map<String, Object?>?> _bankApplication(AppDatabase db, BankCtx ctx, String id) async {
@@ -1181,10 +1206,11 @@ Future<Response> _approve(Request request, AppDatabase db, String id) async {
     );
     if (!_live.contains(locked.first[0])) return 'decided';
     final issued = await tx.execute(
-      Sql.named('SELECT issued_amount FROM project_facilities WHERE project_id = @p::uuid AND bank_id = @b::uuid'),
+      Sql.named('SELECT issued_amount, retired_at FROM project_facilities WHERE project_id = @p::uuid AND bank_id = @b::uuid FOR UPDATE'),
       parameters: {'p': projectId, 'b': ctx.bankId},
     );
     if (issued.isNotEmpty) {
+      if (issued.first[1] != null) return 'retired';
       final already = num.parse(issued.first[0].toString());
       if (num.parse(limit) < already) return 'below_issued';
     }
@@ -1199,10 +1225,12 @@ Future<Response> _approve(Request request, AppDatabase db, String id) async {
         ON CONFLICT (project_id, bank_id) DO UPDATE
           SET credit_limit = EXCLUDED.credit_limit,
               utilize_until = COALESCE(EXCLUDED.utilize_until, project_facilities.utilize_until)
+        WHERE project_facilities.retired_at IS NULL
         RETURNING id::text
       '''),
       parameters: {'p': projectId, 'b': ctx.bankId, 'developer': developer.first[0], 'limit': limit, 'until': until},
     );
+    if (facility.isEmpty) return 'retired';
     final source = await tx.execute(
       Sql.named("SELECT id FROM funding_sources WHERE project_id = @p::uuid AND bank_id = @b::uuid AND kind = 'loan' LIMIT 1"),
       parameters: {'p': projectId, 'b': ctx.bankId},
@@ -1243,6 +1271,7 @@ Future<Response> _approve(Request request, AppDatabase db, String id) async {
     return 'ok';
   });
   if (result == 'decided') return jsonError(409, 'conflict', 'По этой заявке решение уже принято.');
+  if (result == 'retired') return jsonError(409, 'conflict', 'Эта привязка закрыта по решению банка.');
   if (result == 'below_issued') return jsonError(400, 'validation', 'Лимит не может быть меньше уже выданной суммы.');
   await bankEvent(db, ctx, 'application_approved', projectId: projectId, detail: {'application': id, 'limit': limit, 'ref': ref});
   final name = await _objectName(db, projectId);

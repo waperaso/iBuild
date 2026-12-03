@@ -27,6 +27,27 @@ String creditStatusLabel(Tx t, String status) => switch (status) {
       _ => status,
     };
 
+String creditApplicationLabel(Tx t, Map<String, dynamic> application) {
+  final status = application.s('status');
+  if (application.s('kind') == 'existing' && (status == 'submitted' || status == 'in_review')) {
+    return t('Ожидает подтверждения банка', 'Awaiting bank confirmation', 'Bank tasdig‘i kutilmoqda');
+  }
+  if (status == 'draft' && application.b('assisted')) {
+    if (!application.b('bank_selected')) {
+      return t('Ожидает выбора банка', 'Awaiting bank selection', 'Bank tanlanishi kutilmoqda');
+    }
+    return t('Ожидает отправки застройщиком', 'Awaiting submission by the developer', 'Quruvchi yuborishi kutilmoqda');
+  }
+  return creditStatusLabel(t, status);
+}
+
+String connectionCorrectionLabel(Tx t, String status) => switch (status) {
+  'pending' => t('Ожидает решения банка', 'Awaiting bank decision', 'Bank qarori kutilmoqda'),
+  'confirmed' => t('Привязка закрыта', 'Connection closed', 'Bog‘lanish yopildi'),
+  'declined' => t('Банк отклонил запрос', 'Bank declined the request', 'Bank so‘rovni rad etdi'),
+  _ => status,
+};
+
 StatusTone creditStatusTone(String status) => switch (status) {
       'approved' => StatusTone.good,
       'declined' => StatusTone.bad,
@@ -40,6 +61,7 @@ String _kindLabel(Tx t, String kind) => kind == 'existing'
 
 String _eventLabel(Tx t, String action) => switch (action) {
       'created' => t('Черновик создан', 'Draft created', 'Qoralama yaratildi'),
+      'assisted_draft' => t('iBuild подготовил черновик', 'iBuild prepared the draft', 'iBuild qoralamani tayyorladi'),
       'submitted' => t('Заявка отправлена в банк', 'Sent to the bank', 'Bankka yuborildi'),
       'opened' => t('Банк взял заявку в работу', 'The bank took it up', 'Bank ko‘rib chiqishni boshladi'),
       'info_requested' => t('Банк запросил документы', 'The bank asked for papers', 'Bank hujjat so‘radi'),
@@ -173,7 +195,10 @@ class _FinancingPanelState extends State<FinancingPanel> {
                       ),
                       cellText(context, '${t('Лимит', 'Limit', 'Limit')}: ${_uzs(f['limit'])}', flex: 3),
                       cellText(context, '${t('Выдано', 'Issued', 'Berildi')}: ${_uzs(f['issued'])}', flex: 3, muted: true),
-                      if (f.b('paused')) Tag(label: t('Пауза', 'Paused', 'To‘xtatilgan'), color: colors.warning),
+                      if (f.s('retired_at').isNotEmpty)
+                        Tag(label: connectionCorrectionLabel(t, 'confirmed'), color: colors.inkMuted)
+                      else if (f.b('paused'))
+                        Tag(label: t('Пауза', 'Paused', 'To‘xtatilgan'), color: colors.warning),
                     ]),
                 ]),
         ),
@@ -200,7 +225,9 @@ class _FinancingPanelState extends State<FinancingPanel> {
                                   ? a.s('bank')
                                   : (a['targets'] is List && (a['targets'] as List).isNotEmpty
                                       ? (a['targets'] as List).join(', ')
-                                      : t('Банк не выбран', 'No bank chosen', 'Bank tanlanmagan')),
+                                      : a.s('suggested_bank_name').isNotEmpty
+                                          ? a.s('suggested_bank_name')
+                                          : t('Банк не выбран', 'No bank chosen', 'Bank tanlanmagan')),
                               style: theme.textTheme.titleSmall,
                             ),
                             Text(_kindLabel(t, a.s('kind')), style: theme.textTheme.bodySmall?.copyWith(color: colors.inkMuted)),
@@ -211,7 +238,7 @@ class _FinancingPanelState extends State<FinancingPanel> {
                           flex: 3,
                           child: Align(
                             alignment: Alignment.centerLeft,
-                            child: StatusText(label: creditStatusLabel(t, a.s('status')), tone: creditStatusTone(a.s('status'))),
+                            child: StatusText(label: creditApplicationLabel(t, a), tone: creditStatusTone(a.s('status'))),
                           ),
                         ),
                         const Icon(Icons.chevron_right, size: 18),
@@ -219,6 +246,11 @@ class _FinancingPanelState extends State<FinancingPanel> {
                     ),
                 ]),
         ),
+        if (data.list('corrections').isNotEmpty) ...[
+          SectionTitle(t('Исправления привязок', 'Connection corrections', 'Bog‘lanish tuzatishlari')),
+          for (final row in data.list('corrections'))
+            _ConnectionCorrectionCard(data: row),
+        ],
         const SizedBox(height: AppSpacing.md),
         Text(
           t(
@@ -275,6 +307,8 @@ class _DraftFormState extends State<_DraftForm> {
   late String _agreementDate = widget.data.s('agreement_date');
   late final Set<String> _banks = {for (final b in widget.data.list('targets')) b.s('id')};
   List<Map<String, dynamic>> _catalog = const [];
+  bool _catalogLoaded = false;
+  String? _catalogError;
   bool _consent = false;
   bool _busy = false;
 
@@ -293,10 +327,19 @@ class _DraftFormState extends State<_DraftForm> {
   }
 
   Future<void> _loadBanks() async {
+    if (!mounted) return;
     try {
       final data = await SessionScope.of(context).api.getJson('/api/banks?project=${widget.data.s('project_id')}');
-      if (mounted) setState(() => _catalog = data.list('banks'));
-    } on ApiException catch (_) {}
+      if (mounted) {
+        setState(() {
+          _catalog = data.list('banks');
+          _catalogLoaded = true;
+          _catalogError = null;
+        });
+      }
+    } on ApiException catch (failure) {
+      if (mounted) setState(() => _catalogError = failure.message);
+    }
   }
 
   @override
@@ -417,10 +460,25 @@ class _DraftFormState extends State<_DraftForm> {
               : t('Заявка на финансирование', 'Financing application', 'Moliyalashtirish arizasi'),
           subtitle: '${data.s('object')} · ${data.s('developer')}',
         ),
+        if (data.b('assisted'))
+          IBuildCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text(t('iBuild подготовил черновик. Проверьте банк и договор, приложите документы и отправьте заявку.',
+                'iBuild prepared this draft. Verify the bank and agreement, attach the documents, and submit it.',
+                'iBuild qoralamani tayyorladi. Bank va shartnomani tekshiring, hujjatlarni ilova qiling va arizani yuboring.')),
+            if (data.s('suggested_bank_name').isNotEmpty)
+              Text('${t('Банк для подтверждения', 'Bank to confirm', 'Tasdiqlovchi bank')}: ${data.s('suggested_bank_name')}'),
+          ])),
         SectionTitle(_existing ? t('Банк', 'Bank', 'Bank') : t('В какие банки', 'Which banks', 'Qaysi banklarga')),
         IBuildCard(
-          child: _catalog.isEmpty
-              ? Text(t('Загружаем банки…', 'Loading banks…', 'Banklar yuklanmoqda…'))
+          child: _catalogError != null
+              ? Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                  ErrorNote(message: LocaleScope.copy(context).known(_catalogError!)),
+                  TextButton(onPressed: _loadBanks, child: Text(t('Повторить', 'Retry', 'Takrorlash'))),
+                ])
+              : !_catalogLoaded
+                  ? Text(t('Загружаем банки…', 'Loading banks…', 'Banklar yuklanmoqda…'))
+                  : _catalog.isEmpty
+                      ? Text(t('Банки ещё не зарегистрированы в iBuild.', 'No banks are registered on iBuild yet.', 'Hali iBuild tizimida bank yo‘q.'))
               : Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                   for (final b in _catalog)
                     CheckboxListTile(
@@ -745,7 +803,7 @@ class _SentViewState extends State<_SentView> {
         PageTitle(
           title: data.s('bank'),
           subtitle: '${_kindLabel(t, data.s('kind'))} · ${data.s('object')}',
-          trailing: StatusText(label: creditStatusLabel(t, status), tone: creditStatusTone(status)),
+          trailing: StatusText(label: creditApplicationLabel(t, data), tone: creditStatusTone(status)),
         ),
         if (asked)
           IBuildCard(
@@ -775,8 +833,10 @@ class _SentViewState extends State<_SentView> {
               if (data.s('decision_note').isNotEmpty) Text(data.s('decision_note'), style: theme.textTheme.bodyMedium?.copyWith(color: colors.inkMuted)),
               const SizedBox(height: AppSpacing.sm),
               Text(
-                t('Банк появился на объекте как источник финансирования — транши по этому кредиту уходят в этот банк.', 'The bank is now a funding source of the object: tranches from this credit go to this bank.',
-                    'Bank obyektda moliyalashtirish manbai sifatida paydo bo‘ldi — bu kredit bo‘yicha transhlar shu bankka boradi.'),
+                data.s('retired_at').isNotEmpty
+                    ? connectionCorrectionLabel(t, 'confirmed')
+                    : t('Банк появился на объекте как источник финансирования — транши по этому кредиту уходят в этот банк.', 'The bank is now a funding source of the object: tranches from this credit go to this bank.',
+                        'Bank obyektda moliyalashtirish manbai sifatida paydo bo‘ldi — bu kredit bo‘yicha transhlar shu bankka boradi.'),
                 style: theme.textTheme.bodySmall?.copyWith(color: colors.inkMuted),
               ),
             ]),
@@ -935,6 +995,7 @@ class _BankApplicationsScreenState extends State<BankApplicationsScreen> {
         final colors = context.colors;
         final counts = data.obj('counts');
         final items = data.list('items');
+        final corrections = data.list('corrections');
         return ScreenScroll(
           key: const Key('bank-applications-frame'),
           children: [
@@ -957,6 +1018,14 @@ class _BankApplicationsScreenState extends State<BankApplicationsScreen> {
               ],
             ),
             const SizedBox(height: AppSpacing.md),
+            if (corrections.isNotEmpty) ...[
+              SectionTitle(t('Исправления привязок', 'Connection corrections', 'Bog‘lanish tuzatishlari')),
+              for (final row in corrections)
+                _ConnectionCorrectionCard(
+                  data: row,
+                  onDecided: row.s('status') == 'pending' && data.b('canDecideCorrections') ? reload : null,
+                ),
+            ],
             if (items.isEmpty)
               EmptyState(
                 title: t('Заявок нет', 'No applications', 'Arizalar yo‘q'),
@@ -989,7 +1058,7 @@ class _BankApplicationsScreenState extends State<BankApplicationsScreen> {
                         ),
                         cellText(context, a.s('amount').isEmpty ? '—' : '${bankAmount(context, a['amount'])} ${bankUnit(context)}', flex: 2),
                         cellText(context, a.s('term_months').isEmpty ? '—' : '${a.s('term_months')} ${t('мес.', 'mo', 'oy')}'),
-                        Expanded(flex: 2, child: Align(alignment: Alignment.centerLeft, child: StatusText(label: creditStatusLabel(t, a.s('status')), tone: creditStatusTone(a.s('status'))))),
+                        Expanded(flex: 2, child: Align(alignment: Alignment.centerLeft, child: StatusText(label: creditApplicationLabel(t, a), tone: creditStatusTone(a.s('status'))))),
                         cellText(context, fmtTime(a['submitted_at']), flex: 2, muted: true),
                       ],
                     ),
@@ -998,6 +1067,93 @@ class _BankApplicationsScreenState extends State<BankApplicationsScreen> {
           ],
         );
       },
+    );
+  }
+}
+
+class _ConnectionCorrectionCard extends StatelessWidget {
+  const _ConnectionCorrectionCard({required this.data, this.onDecided});
+
+  final Map<String, dynamic> data;
+  final VoidCallback? onDecided;
+
+  Future<void> _decide(BuildContext context, bool confirm) async {
+    final decided = await showPlainDialog<bool>(
+      context: context,
+      builder: (_) => _CorrectionDecisionDialog(id: data.s('id'), confirm: confirm),
+    );
+    if (decided == true && context.mounted) onDecided?.call();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tx.of(context);
+    return IBuildCard(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      Text('${data.s('object')} · ${data.s('bank')}', style: Theme.of(context).textTheme.titleSmall),
+      Text(data.s('reason')),
+      Text(connectionCorrectionLabel(t, data.s('status'))),
+      if (data.s('decision_note').isNotEmpty) Text(data.s('decision_note')),
+      if (onDecided != null)
+        Wrap(spacing: AppSpacing.sm, children: [
+          TextButton(onPressed: () => _decide(context, false),
+            child: Text(t('Отклонить запрос', 'Decline request', 'So‘rovni rad etish'))),
+          TextButton(onPressed: () => _decide(context, true),
+            child: Text(t('Закрыть привязку', 'Close connection', 'Bog‘lanishni yopish'))),
+        ]),
+    ]));
+  }
+}
+
+class _CorrectionDecisionDialog extends StatefulWidget {
+  const _CorrectionDecisionDialog({required this.id, required this.confirm});
+
+  final String id;
+  final bool confirm;
+
+  @override
+  State<_CorrectionDecisionDialog> createState() => _CorrectionDecisionDialogState();
+}
+
+class _CorrectionDecisionDialogState extends State<_CorrectionDecisionDialog> {
+  String _note = '';
+  bool _busy = false;
+
+  Future<void> _send() async {
+    setState(() => _busy = true);
+    final api = SessionScope.of(context).api;
+    final ok = await runAction(context, () => api.postJson(
+      '/api/bank/connection-corrections/${widget.id}/decision',
+      {'confirm': widget.confirm, 'note': _note},
+    ));
+    if (!mounted) return;
+    if (ok) {
+      Navigator.of(context).pop(true);
+    } else {
+      setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final t = Tx.of(context);
+    return AlertDialog(
+      title: Text(widget.confirm
+        ? t('Закрыть привязку для новых траншей?', 'Close this connection for new tranches?', 'Yangi transhlar uchun bog‘lanish yopilsinmi?')
+        : t('Отклонить запрос?', 'Decline the request?', 'So‘rov rad etilsinmi?')),
+      content: SizedBox(width: 440, child: TextField(
+        decoration: InputDecoration(labelText: widget.confirm
+          ? t('Комментарий (необязательно)', 'Comment (optional)', 'Izoh (ixtiyoriy)')
+          : t('Причина отказа', 'Reason for declining', 'Rad etish sababi')),
+        enabled: !_busy,
+        maxLength: 1000,
+        maxLines: 3,
+        onChanged: (value) => setState(() => _note = value.trim()),
+      )),
+      actions: [
+        TextButton(onPressed: _busy ? null : () => Navigator.of(context).pop(), child: Text(MaterialLocalizations.of(context).cancelButtonLabel)),
+        FilledButton(onPressed: _busy || (!widget.confirm && _note.isEmpty) ? null : _send,
+          child: Text(t('Подтвердить решение', 'Confirm decision', 'Qarorni tasdiqlash'))),
+      ],
     );
   }
 }
@@ -1180,7 +1336,7 @@ class _BankApplicationBodyState extends State<_BankApplicationBody> {
         PageTitle(
           title: data.s('object'),
           subtitle: '${data.s('developer')} · ${t('ИНН', 'TIN', 'STIR')} ${data.s('developer_inn')} · ${data.s('address')}',
-          trailing: StatusText(label: creditStatusLabel(t, status), tone: creditStatusTone(status)),
+          trailing: StatusText(label: creditApplicationLabel(t, data), tone: creditStatusTone(status)),
         ),
         KpiRow(children: [
           Kpi(label: existing ? t('Кредит по договору', 'Credit per agreement', 'Shartnoma bo‘yicha kredit') : t('Запрошено', 'Requested', 'So‘ralgan'), value: data.s('amount').isEmpty ? '—' : money(data['amount'])),

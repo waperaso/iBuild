@@ -443,6 +443,13 @@ class _NavList extends StatelessWidget {
         selected: path == '/admin/users',
       ),
       _NavSpec(
+        key: const Key('nav-admin-financing'),
+        label: t('Сопровождение финансирования', 'Financing support', 'Moliyalashtirishga ko‘mak'),
+        icon: Icons.account_balance_outlined,
+        location: '/admin/financing',
+        selected: path == '/admin/financing',
+      ),
+      _NavSpec(
         key: const Key('nav-admin-events'),
         label: t('Журнал', 'Journal', 'Jurnal'),
         icon: Icons.history,
