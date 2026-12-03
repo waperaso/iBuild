@@ -20,7 +20,7 @@ Color _factTone(BuildContext context, Map<String, dynamic> fact, {String done = 
 String _hours(Tx t, Object? hours) {
   if (hours == null) return '—';
   final value = double.tryParse('$hours') ?? 0;
-  if (value >= 24) return '${(value / 24).toStringAsFixed(1)} ${t('дн.', 'd', 'kun')}';
+  if (value >= 24) return '${(value / 24).toStringAsFixed(1).replaceAll('.', t(',', '.', ','))} ${t('дн.', 'd', 'kun')}';
   return '$hours ${t('ч', 'h', 'soat')}';
 }
 

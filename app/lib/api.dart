@@ -259,6 +259,10 @@ abstract class Api {
   });
   Future<Uint8List?> projectPhoto(String projectId);
   Future<Uint8List?> changePhoto(String changeId);
+
+  /// Bytes of a file the signed-in user may open, such as a tranche photo.
+  /// Null when the file is gone.
+  Future<Uint8List?> fileBytes(String path);
   Future<List<ProjectChange>> moderationQueue();
   Future<void> approveProjectChange(String id);
   Future<void> rejectProjectChange({required String id, required String note});
@@ -334,6 +338,12 @@ abstract class Api {
   /// JSON; each screen picks out what it shows. Both calls throw [ApiException].
   Future<Map<String, dynamic>> getJson(String path);
   Future<Map<String, dynamic>> postJson(String path, Map<String, Object?> body);
+
+  /// PATCH or DELETE of the same JSON modules.
+  Future<Map<String, dynamic>> sendJson(String method, String path, [Map<String, Object?>? body]);
+
+  /// Sends a file as raw bytes to [path] (the name goes in the query).
+  Future<Map<String, dynamic>> uploadBytes(String path, Uint8List bytes);
 }
 
 /// Called when the server answers 401 to a signed-in request.

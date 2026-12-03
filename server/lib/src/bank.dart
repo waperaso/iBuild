@@ -9,6 +9,7 @@ import 'bank_decision.dart';
 import 'bank_portfolio.dart';
 import 'bank_reports.dart';
 import 'bank_rules_api.dart';
+import 'credit_applications.dart' show bankNewApplications;
 import 'db.dart';
 import 'http_util.dart';
 
@@ -57,6 +58,7 @@ Future<Map<String, Object?>?> bankProfile(AppDatabase db, String userId) async {
     'queueCount': counts.mine,
     'trancheCount': counts.all,
     'waitingAmount': counts.waitingAmount,
+    'applicationsNew': await bankNewApplications(db, bankId),
   };
 }
 

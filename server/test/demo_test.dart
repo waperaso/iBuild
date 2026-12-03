@@ -90,18 +90,20 @@ void main() {
   });
 
   test('every role button opens a demo session that nobody can enter with a password', () async {
-    for (final role in ['developer', 'contractor', 'tech', 'bank', 'admin']) {
+    for (final role in ['developer', 'contractor', 'tech', 'bank']) {
       final visitor = _Client(on);
       await visitor.csrf();
       final reply = await visitor.post('/api/demo/login', {'role': role});
       expect(reply.status, 200, reason: role);
       expect(reply.json['demo'], true, reason: role);
-      expect(reply.json['platformAdmin'], role == 'admin', reason: role);
+      expect(reply.json['platformAdmin'], false, reason: role);
       expect((await visitor.get('/api/auth/me')).json['demo'], true);
     }
     final visitor = _Client(on);
     await visitor.csrf();
     expect((await visitor.post('/api/demo/login', {'role': 'hacker'})).status, 400);
+    // The platform administrator reaches every company, so no button opens it.
+    expect((await visitor.post('/api/demo/login', {'role': 'admin'})).status, 400);
     expect((await visitor.post('/api/auth/login', {'login': 'a.director', 'password': password})).status, 401);
     expect((await visitor.post('/api/auth/login', {'login': 'a.admin', 'password': ''})).status, 400);
     final noToken = _Client(on);
@@ -117,10 +119,6 @@ void main() {
     expect(blocked.status, 403);
     expect(blocked.json['error'], 'demo_read_only');
     expect((await visitor.post('/api/auth/password', {'current': 'a', 'next': 'bbbbbbbbbbbb'})).status, 403);
-    final admin = _Client(on);
-    await admin.csrf();
-    await admin.post('/api/demo/login', {'role': 'admin'});
-    expect((await admin.post('/api/admin/mail/test', {'to': 'x@example.uz'})).status, 403);
   });
 
   test('real people never see the demo and the demo never sees real data', () async {
@@ -136,9 +134,14 @@ void main() {
     expect((realOverview['counts'] as Map)['banks'], 0);
     expect((realOverview['counts'] as Map)['developers'], 1);
 
+    // On a live server the demo world is seeded with the shared presentation
+    // password, so the demo administrator can sign in with it.
+    await db.owner.execute(
+      Sql.named("UPDATE users SET password_hash = @hash WHERE login = 'a.admin'"),
+      parameters: {'hash': hashPassword(password)},
+    );
     final demo = _Client(on);
-    await demo.csrf();
-    await demo.post('/api/demo/login', {'role': 'admin'});
+    expect((await demo.login('a.admin', password)).status, 200);
     final demoCompanies = ((await demo.get('/api/admin/companies')).json['items'] as List).map((e) => (e as Map)['name']).toList();
     expect(demoCompanies, isNot(contains('Реал Строй')));
     expect(demoCompanies, contains('Банк Навои'));
@@ -155,6 +158,40 @@ void main() {
     expect((await demo.get('/api/admin/applications/$realId')).status, 404);
     expect((await real.get('/api/admin/applications/$demoId')).status, 404);
     expect((await real.get('/api/admin/applications/$realId')).status, 200);
+    // Nor can the demo administrator act on a real application or open its files.
+    expect((await demo.post('/api/admin/applications/$realId/notes', {'body': 'чужая'})).status, 404);
+    expect((await demo.post('/api/admin/applications/$realId/approve', {})).status, 404);
+    expect((await real.post('/api/admin/applications/$demoId/notes', {'body': 'чужая'})).status, 404);
+
+    // Real objects, budgets and their pending edits stay out of the demo.
+    final realProject = (await db.owner.execute(
+      Sql.named('''
+        INSERT INTO projects (company_id, name, address)
+        SELECT id, 'Реальный объект', 'Ташкент' FROM companies WHERE inn = '309999999'
+        RETURNING id::text
+      '''),
+    ))
+        .first[0]! as String;
+    final realChange = (await db.owner.execute(
+      Sql.named('''
+        INSERT INTO project_changes (project_id, author_user_id, name, address)
+        SELECT @project::uuid, id, 'Реальный объект 2', 'Ташкент' FROM users WHERE login = 'real.admin'
+        RETURNING id::text
+      '''),
+      parameters: {'project': realProject},
+    ))
+        .first[0]! as String;
+    final demoProjects = ((await demo.get('/api/projects')).json['projects'] as List).map((e) => (e as Map)['id']);
+    expect(demoProjects, isNot(contains(realProject)));
+    expect((await demo.get('/api/projects/$realProject')).status, 404);
+    final demoQueue = ((await demo.get('/api/admin/changes')).json['changes'] as List).map((e) => (e as Map)['id']);
+    expect(demoQueue, isNot(contains(realChange)));
+    expect((await demo.post('/api/admin/changes/$realChange/approve', {})).status, 404);
+    expect((await demo.post('/api/admin/changes/$realChange/reject', {'note': 'нет'})).status, 404);
+    final realQueue = ((await real.get('/api/admin/changes')).json['changes'] as List).map((e) => (e as Map)['id']);
+    expect(realQueue, contains(realChange));
+    final realProjects = ((await real.get('/api/projects')).json['projects'] as List).map((e) => (e as Map)['id']);
+    expect(realProjects, contains(realProject));
   });
 
   test('a brand new database holds no data at all', () async {

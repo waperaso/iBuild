@@ -1,15 +1,13 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 
 import 'l10n.dart';
 import 'models.dart';
 import 'picked_file.dart';
 import 'theme.dart';
 
-/// Displays forensic verification details for an uploaded tranche photo:
-/// verification status, capture source (live camera vs gallery upload),
-/// SHA-256 checksum, EXIF camera/timestamp, EXIF & device geotags, distance to site,
-/// and anti-spoofing/duplicate flags.
+/// The verdict on an uploaded tranche photo: verified or not, camera or file,
+/// and what went wrong when something did. The checksum, coordinates, distance
+/// and EXIF are kept on the server and are not shown.
 class PhotoMetaPanel extends StatelessWidget {
   const PhotoMetaPanel({super.key, required this.file});
 
@@ -21,7 +19,6 @@ class PhotoMetaPanel extends StatelessWidget {
     final colors = context.colors;
     final theme = Theme.of(context);
     final small = theme.textTheme.bodySmall;
-    final muted = small?.copyWith(color: colors.inkMuted);
 
     final (statusLabel, statusColor) = switch (file.verifyStatus) {
       'verified' => (
@@ -46,128 +43,40 @@ class PhotoMetaPanel extends StatelessWidget {
         ? copy.pick('Снято на камеру', 'Captured on site', 'Kameraga olingan')
         : copy.pick('Загружено из файла', 'Uploaded from file', 'Fayldan yuklangan');
 
-    final shortHash = file.sha256.length >= 16
-        ? '${file.sha256.substring(0, 12)}…${file.sha256.substring(file.sha256.length - 6)}'
-        : file.sha256;
-
-    final distanceText = file.distanceM == null
-        ? null
-        : file.distanceM! >= 1000
-            ? '${(file.distanceM! / 1000).toStringAsFixed(1)} ${copy.pick('км от объекта', 'km from site', 'km obyektdan')}'
-            : '${file.distanceM} ${copy.pick('м от объекта', 'm from site', 'm obyektdan')}';
-
     final visibleFlags = file.verifyFlags.where((f) => f != 'uploaded_from_gallery').toList();
 
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        color: colors.surfaceAlt,
-        borderRadius: BorderRadius.circular(AppRadii.sm),
-        border: Border.all(color: colors.outline),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(AppSpacing.sm),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
+    // The client sees the verdict only. Checksums, coordinates and EXIF stay in
+    // the record and the audit trail, not on the screen.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: AppSpacing.sm,
+          runSpacing: AppSpacing.xs,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
-            Wrap(
-              spacing: AppSpacing.sm,
-              runSpacing: AppSpacing.xs,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                _Badge(label: statusLabel, color: statusColor),
-                _Badge(
-                  label: sourceLabel,
-                  color: file.captureSource == 'camera' ? colors.accent : colors.inkMuted,
-                  icon: file.captureSource == 'camera'
-                      ? Icons.photo_camera_outlined
-                      : Icons.photo_library_outlined,
-                ),
-                if (distanceText != null)
-                  _Badge(
-                    label: distanceText,
-                    color: file.verifyFlags.contains('far_from_site')
-                        ? colors.danger
-                        : colors.inkMuted,
-                    icon: Icons.place_outlined,
-                  ),
-              ],
+            _Badge(label: statusLabel, color: statusColor),
+            _Badge(
+              label: sourceLabel,
+              color: file.captureSource == 'camera' ? colors.accent : colors.inkMuted,
+              icon: file.captureSource == 'camera'
+                  ? Icons.photo_camera_outlined
+                  : Icons.photo_library_outlined,
             ),
-            const SizedBox(height: AppSpacing.xs),
-            if (file.sha256.isNotEmpty)
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      'SHA-256: $shortHash',
-                      style: small?.copyWith(fontFamily: 'monospace', color: colors.ink),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  InkWell(
-                    onTap: () {
-                      Clipboard.setData(ClipboardData(text: file.sha256));
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            copy.pick('SHA-256 скопирован', 'SHA-256 copied', 'SHA-256 nusxalandi'),
-                          ),
-                          duration: const Duration(seconds: 2),
-                        ),
-                      );
-                    },
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-                      child: Icon(Icons.copy_outlined, size: 14, color: colors.inkMuted),
-                    ),
-                  ),
-                ],
-              ),
-            if (file.hasExifGeo)
-              Text(
-                'EXIF GPS: ${file.exifLat!.toStringAsFixed(6)}, ${file.exifLon!.toStringAsFixed(6)}'
-                '${file.exifHeading != null ? ' · ${file.exifHeading!.round()}°' : ''}',
-                style: small,
-              ),
-            if (file.hasDeviceGeo)
-              Text(
-                '${copy.pick('Геолокация устройства', 'Device GPS', 'Qurilma GPS')}: '
-                '${file.gpsLat!.toStringAsFixed(6)}, ${file.gpsLon!.toStringAsFixed(6)}'
-                '${file.gpsAccuracy != null ? ' (±${file.gpsAccuracy!.round()} м)' : ''}'
-                '${file.gpsHeading != null ? ' · ${file.gpsHeading!.round()}°' : ''}',
-                style: muted,
-              ),
-            if (!file.hasAnyGeo)
-              Text(
-                copy.pick('Геотеги не найдены', 'No geotags found', 'Geoteglar topilmadi'),
-                style: small?.copyWith(color: colors.warning),
-              ),
-            if (file.cameraLabel.isNotEmpty || file.exifTakenAt != null)
-              Text(
-                [
-                  if (file.cameraLabel.isNotEmpty) 'EXIF: ${file.cameraLabel}',
-                  if (file.exifTakenAt != null) _fmtIso(file.exifTakenAt!),
-                ].join(' · '),
-                style: muted,
-              )
-            else if (file.capturedAt != null)
-              Text(
-                '${copy.pick('Зафиксировано', 'Captured', 'Qayd etilgan')}: ${_fmtIso(file.capturedAt!)}',
-                style: muted,
-              ),
-            if (visibleFlags.isNotEmpty) ...[
-              const SizedBox(height: AppSpacing.xs),
-              for (final flag in visibleFlags)
-                Text(
-                  '• ${_flagLabel(copy, flag)}',
-                  style: small?.copyWith(
-                    color: _isAlertFlag(flag) ? colors.danger : colors.warning,
-                    fontWeight: _isAlertFlag(flag) ? FontWeight.w600 : FontWeight.w400,
-                  ),
-                ),
-            ],
           ],
         ),
-      ),
+        if (visibleFlags.isNotEmpty) ...[
+          const SizedBox(height: AppSpacing.xs),
+          for (final flag in visibleFlags)
+            Text(
+              '• ${_flagLabel(copy, flag)}',
+              style: small?.copyWith(
+                color: _isAlertFlag(flag) ? colors.danger : colors.warning,
+                fontWeight: _isAlertFlag(flag) ? FontWeight.w600 : FontWeight.w400,
+              ),
+            ),
+        ],
+      ],
     );
   }
 }
@@ -215,23 +124,6 @@ class PendingPhotoMetaStrip extends StatelessWidget {
                 ),
               ],
             ),
-            const SizedBox(height: AppSpacing.xs),
-            if (meta != null && meta.hasGeo)
-              Text(
-                'GPS: ${meta.gpsLat!.toStringAsFixed(6)}, ${meta.gpsLon!.toStringAsFixed(6)}'
-                '${meta.gpsAccuracy != null ? ' (±${meta.gpsAccuracy!.round()} м)' : ''}'
-                '${meta.gpsHeading != null ? ' · ${meta.gpsHeading!.round()}°' : ''}',
-                style: theme.textTheme.bodySmall?.copyWith(color: colors.success),
-              )
-            else
-              Text(
-                copy.pick(
-                  'EXIF, геотеги и контрольная сумма SHA-256 будут извлечены и проверены при сохранении.',
-                  'EXIF, geotags and SHA-256 checksum will be extracted and verified on save.',
-                  'EXIF, geoteglar va SHA-256 nazorat summasi saqlashda tekshiriladi.',
-                ),
-                style: theme.textTheme.bodySmall?.copyWith(color: colors.inkMuted),
-              ),
           ],
         ),
       ),
@@ -316,10 +208,3 @@ String _flagLabel(AppCopy copy, String flag) {
   };
 }
 
-String _fmtIso(String raw) {
-  final parsed = DateTime.tryParse(raw);
-  if (parsed == null) return raw;
-  final local = parsed.toUtc().add(const Duration(hours: 5));
-  String two(int n) => n.toString().padLeft(2, '0');
-  return '${two(local.day)}.${two(local.month)}.${local.year} ${two(local.hour)}:${two(local.minute)}';
-}

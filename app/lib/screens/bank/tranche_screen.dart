@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
@@ -6,6 +7,7 @@ import 'package:go_router/go_router.dart';
 import '../../api.dart';
 import '../../download.dart';
 import '../../l10n.dart';
+import '../../models.dart';
 import '../../money.dart';
 import '../../photo_meta_card.dart';
 import '../../session_scope.dart';
@@ -359,30 +361,122 @@ class _SitePhotos extends StatelessWidget {
             style: theme.textTheme.titleMedium,
           ),
           const SizedBox(height: AppSpacing.md),
-          for (final photo in tranche.sitePhotos) ...[
-            Row(
-              children: [
-                const Icon(Icons.photo_outlined, size: 18),
-                const SizedBox(width: AppSpacing.sm),
-                Expanded(
-                  child: Text(
-                    '${copy.photoTile} · ${(photo.sizeBytes / 1024).toStringAsFixed(0)} KB',
-                    style: theme.textTheme.bodySmall,
-                  ),
-                ),
-                if (photo.url != null && photo.url!.isNotEmpty)
-                  TextButton(
-                    key: Key('bank-site-photo-${photo.id}'),
-                    onPressed: () => openBankFile(photo.url!),
-                    child: Text(copy.docOpen),
-                  ),
-              ],
-            ),
-            PhotoMetaPanel(file: photo),
-            const SizedBox(height: AppSpacing.md),
-          ],
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final columns = constraints.maxWidth >= 900
+                  ? 3
+                  : constraints.maxWidth >= 560
+                      ? 2
+                      : 1;
+              final width = (constraints.maxWidth - AppSpacing.md * (columns - 1)) / columns;
+              return Wrap(
+                spacing: AppSpacing.md,
+                runSpacing: AppSpacing.lg,
+                children: [
+                  for (final photo in tranche.sitePhotos)
+                    SizedBox(width: width, child: _SitePhotoTile(photo: photo)),
+                ],
+              );
+            },
+          ),
         ],
       ),
+    );
+  }
+}
+
+/// One site photo: the picture, then its size, a link to the file and the
+/// verdict.
+class _SitePhotoTile extends StatelessWidget {
+  const _SitePhotoTile({required this.photo});
+
+  final RequestFile photo;
+
+  @override
+  Widget build(BuildContext context) {
+    final copy = LocaleScope.copy(context);
+    final theme = Theme.of(context);
+    final url = photo.url;
+    final hasUrl = url != null && url.isNotEmpty;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (hasUrl) ...[
+          _SitePhotoPreview(key: Key('bank-site-photo-preview-${photo.id}'), url: url),
+          const SizedBox(height: AppSpacing.xs),
+        ],
+        Row(
+          children: [
+            const Icon(Icons.photo_outlined, size: 18),
+            const SizedBox(width: AppSpacing.sm),
+            Expanded(
+              child: Text(
+                '${copy.photoTile} · ${(photo.sizeBytes / 1024).toStringAsFixed(0)} KB',
+                style: theme.textTheme.bodySmall,
+              ),
+            ),
+            if (hasUrl)
+              TextButton(
+                key: Key('bank-site-photo-${photo.id}'),
+                onPressed: () => openBankFile(url),
+                child: Text(copy.docOpen),
+              ),
+          ],
+        ),
+        PhotoMetaPanel(file: photo),
+      ],
+    );
+  }
+}
+
+/// The picture itself, so the specialist sees the site without opening a tab.
+class _SitePhotoPreview extends StatefulWidget {
+  const _SitePhotoPreview({super.key, required this.url});
+
+  final String url;
+
+  @override
+  State<_SitePhotoPreview> createState() => _SitePhotoPreviewState();
+}
+
+class _SitePhotoPreviewState extends State<_SitePhotoPreview> {
+  Future<Uint8List?>? _bytes;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _bytes ??= SessionScope.of(context).api.fileBytes(widget.url).catchError((Object _) => null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return FutureBuilder<Uint8List?>(
+      future: _bytes,
+      builder: (context, snapshot) {
+        final bytes = snapshot.data;
+        if (snapshot.connectionState == ConnectionState.done && bytes == null) {
+          return const SizedBox.shrink();
+        }
+        return ClipRRect(
+          borderRadius: BorderRadius.circular(AppRadii.sm),
+          child: SizedBox(
+            height: 200,
+            width: double.infinity,
+            child: bytes == null
+                ? ColoredBox(color: colors.surfaceAlt)
+                : InkWell(
+                    onTap: () => openBankFile(widget.url),
+                    child: Image.memory(
+                      bytes,
+                      fit: BoxFit.cover,
+                      gaplessPlayback: true,
+                      errorBuilder: (_, _, _) => ColoredBox(color: colors.surfaceAlt),
+                    ),
+                  ),
+          ),
+        );
+      },
     );
   }
 }

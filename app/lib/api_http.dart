@@ -838,6 +838,14 @@ class HttpApiClient implements Api {
   }
 
   @override
+  Future<Uint8List?> fileBytes(String path) async {
+    final response = await _send('GET', path);
+    if (response.statusCode == 404) return null;
+    if (response.statusCode >= 400) _ok(response);
+    return response.bodyBytes;
+  }
+
+  @override
   Future<Uint8List?> changePhoto(String changeId) async {
     final response = await _send('GET', '/api/project-changes/$changeId/photo');
     if (response.statusCode == 404) return null;
@@ -1152,6 +1160,25 @@ class HttpApiClient implements Api {
   @override
   Future<Map<String, dynamic>> postJson(String path, Map<String, Object?> body) async {
     return _ok(await _send('POST', path, body: body, csrf: true));
+  }
+
+  @override
+  Future<Map<String, dynamic>> sendJson(String method, String path, [Map<String, Object?>? body]) async {
+    return _ok(await _send(method, path, body: body, csrf: true));
+  }
+
+  @override
+  Future<Map<String, dynamic>> uploadBytes(String path, Uint8List bytes) async {
+    try {
+      final response = await _client.post(
+        _uri(path),
+        headers: {'content-type': 'application/octet-stream', 'x-csrf-token': ?_csrf},
+        body: bytes,
+      );
+      return _ok(response);
+    } on http.ClientException {
+      throw const ApiException(0, 'Нет связи с сервером.');
+    }
   }
 
   Future<http.Response> _send(

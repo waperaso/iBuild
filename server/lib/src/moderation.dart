@@ -158,8 +158,10 @@ Future<Response> _queue(Request request, AppDatabase db) async {
       FROM project_changes c
       JOIN projects p ON p.id = c.project_id
       WHERE c.status = 'pending'
+        AND p.company_id IN (SELECT id FROM companies WHERE is_demo = @demo)
       ORDER BY c.created_at
     '''),
+    parameters: {'demo': session.user!.isDemo},
   );
   return jsonResponse(200, {
     'changes': [for (final row in rows) _changeJson(row.toColumnMap())],
@@ -244,6 +246,20 @@ Future<Object> _gate(Request request, AppDatabase db, String id) async {
     return jsonError(403, 'forbidden', 'Решение принимает администратор iBuild.');
   }
   if (!RegExp(_uuid).hasMatch(id)) return jsonError(404, 'not_found', 'Правка не найдена.');
+  // An admin decides only on the objects of their own world.
+  final world = await db.owner.execute(
+    Sql.named('''
+      SELECT co.is_demo
+      FROM project_changes c
+      JOIN projects p ON p.id = c.project_id
+      JOIN companies co ON co.id = p.company_id
+      WHERE c.id = @id::uuid
+    '''),
+    parameters: {'id': id},
+  );
+  if (world.isEmpty || world.first[0] != session.user!.isDemo) {
+    return jsonError(404, 'not_found', 'Правка не найдена.');
+  }
   return session;
 }
 

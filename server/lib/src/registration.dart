@@ -577,12 +577,14 @@ Future<Response> _detail(Request request, AppDatabase db, String id) async {
   return jsonResponse(200, detail);
 }
 
-/// Loads the application row an admin action works on.
-Future<({String kind, String status})?> _target(AppDatabase db, String id) async {
+/// Loads the application row an admin action works on. An admin acts only on
+/// the applications of their own world: the demo admin never touches a real
+/// application, and the other way round.
+Future<({String kind, String status})?> _target(AppDatabase db, String id, UserRecord admin) async {
   if (!_isUuid(id)) return null;
   final rows = await db.owner.execute(
-    Sql.named('SELECT kind, status FROM applications WHERE id = @id::uuid'),
-    parameters: {'id': id},
+    Sql.named('SELECT kind, status FROM applications WHERE id = @id::uuid AND is_demo = @demo'),
+    parameters: {'id': id, 'demo': admin.isDemo},
   );
   if (rows.isEmpty) return null;
   return (kind: rows.first[0]! as String, status: rows.first[1]! as String);
@@ -594,7 +596,7 @@ Future<Response> _setStatus(Request request, AppDatabase db, String id) async {
   final opened = await _admin(request, db, csrf: true);
   if (opened is Response) return opened;
   final admin = (opened as SessionLookup).user!;
-  final target = await _target(db, id);
+  final target = await _target(db, id, admin);
   if (target == null) return jsonError(404, 'not_found', 'Заявка не найдена.');
   if (!_openStatuses.contains(target.status)) return _closed();
   final body = await _readBody(request, limit: 5000);
@@ -639,7 +641,7 @@ Future<Response> _logCall(Request request, AppDatabase db, String id) async {
   final opened = await _admin(request, db, csrf: true);
   if (opened is Response) return opened;
   final admin = (opened as SessionLookup).user!;
-  final target = await _target(db, id);
+  final target = await _target(db, id, admin);
   if (target == null) return jsonError(404, 'not_found', 'Заявка не найдена.');
   if (!_openStatuses.contains(target.status)) return _closed();
   final body = await _readBody(request, limit: 5000);
@@ -677,7 +679,7 @@ Future<Response> _addNote(Request request, AppDatabase db, String id) async {
   final opened = await _admin(request, db, csrf: true);
   if (opened is Response) return opened;
   final admin = (opened as SessionLookup).user!;
-  final target = await _target(db, id);
+  final target = await _target(db, id, admin);
   if (target == null) return jsonError(404, 'not_found', 'Заявка не найдена.');
   final body = await _readBody(request, limit: 5000);
   if (body is String) return _badBody();
@@ -699,7 +701,7 @@ Future<Response> _setCheck(Request request, AppDatabase db, String id) async {
   final opened = await _admin(request, db, csrf: true);
   if (opened is Response) return opened;
   final admin = (opened as SessionLookup).user!;
-  final target = await _target(db, id);
+  final target = await _target(db, id, admin);
   if (target == null) return jsonError(404, 'not_found', 'Заявка не найдена.');
   if (!_openStatuses.contains(target.status)) return _closed();
   final body = await _readBody(request, limit: 2000);
@@ -748,7 +750,7 @@ Future<Response> _approve(Request request, AppDatabase db, String id) async {
   final opened = await _admin(request, db, csrf: true);
   if (opened is Response) return opened;
   final admin = (opened as SessionLookup).user!;
-  final target = await _target(db, id);
+  final target = await _target(db, id, admin);
   if (target == null) return jsonError(404, 'not_found', 'Заявка не найдена.');
   if (!_openStatuses.contains(target.status)) return _closed();
 
@@ -941,11 +943,12 @@ Future<Response> _document(Request request, AppDatabase db, String id, String do
   if (!_isUuid(id) || !_isUuid(docId)) return jsonError(404, 'not_found', 'Файл не найден.');
   final rows = await db.owner.execute(
     Sql.named('''
-      SELECT storage_path, content_type, file_name
-      FROM application_documents
-      WHERE id = @doc::uuid AND application_id = @id::uuid
+      SELECT d.storage_path, d.content_type, d.file_name
+      FROM application_documents d
+      JOIN applications a ON a.id = d.application_id
+      WHERE d.id = @doc::uuid AND d.application_id = @id::uuid AND a.is_demo = @demo
     '''),
-    parameters: {'doc': docId, 'id': id},
+    parameters: {'doc': docId, 'id': id, 'demo': (opened as SessionLookup).user!.isDemo},
   );
   if (rows.isEmpty) return jsonError(404, 'not_found', 'Файл не найден.');
   final file = File(rows.first[0]! as String);

@@ -234,7 +234,7 @@ void main() {
     expect(find.text('Финансирование приостановлено'), findsOneWidget);
     expect(find.textContaining('Основание: ГС п. 5.9'), findsOneWidget);
     expect(find.byKey(const Key('portfolio-stage-days')), findsOneWidget);
-    expect(find.text('3.5 дн.'), findsOneWidget);
+    expect(find.text('3,5 дн.'), findsOneWidget);
     expect(find.text('02.11.2026'), findsOneWidget);
 
     // The reminder goes to the server and says that no mail leaves.

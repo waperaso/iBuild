@@ -199,7 +199,7 @@ class _PortfolioBody extends StatelessWidget {
           ),
           Kpi(
             label: t('Средний срок транша', 'Average tranche time', 'O‘rtacha transh muddati'),
-            value: average == null ? '—' : '$average ${t('дн.', 'd', 'kun')}',
+            value: average == null ? '—' : '${_days(t, average)} ${t('дн.', 'd', 'kun')}',
             hint: t('рабочих дней, этот квартал', 'working days, this quarter', 'ish kunlari, shu chorak'),
           ),
         ]),
@@ -262,7 +262,7 @@ class _PortfolioBody extends StatelessWidget {
                         ),
                         SizedBox(
                           width: 70,
-                          child: Text('$days ${t('дн.', 'd', 'kun')}', textAlign: TextAlign.end, style: theme.textTheme.bodyMedium),
+                          child: Text('${_days(t, days)} ${t('дн.', 'd', 'kun')}', textAlign: TextAlign.end, style: theme.textTheme.bodyMedium),
                         ),
                       ],
                     ),
@@ -320,4 +320,12 @@ String _deadlineTitle(Tx t, Map<String, dynamic> item) {
         title.replaceFirst('Конец срока освоения кредита,', 'Kreditni o‘zlashtirish muddati tugashi,')),
     _ => title,
   };
+}
+
+/// Days with one decimal and the decimal mark of the language: 4,2 in Russian
+/// and Uzbek, 4.2 in English.
+String _days(Tx t, Object? value) {
+  final number = value is num ? value.toDouble() : double.tryParse('$value') ?? 0;
+  final text = number == number.roundToDouble() ? number.toInt().toString() : number.toStringAsFixed(1);
+  return text.replaceAll('.', t(',', '.', ','));
 }

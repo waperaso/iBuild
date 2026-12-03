@@ -321,7 +321,7 @@ class _NavList extends StatelessWidget {
     final bank = SessionScope.of(context).user?.bank;
     final mail = _mailNav(context, uri);
     if (bank != null) {
-      final items = [..._bankNav(context, uri, copy, bank.queueCount, bank.role), mail];
+      final items = [..._bankNav(context, uri, copy, bank), mail];
       return _navBody(context, items, compact: compact, onDark: onDark, iconsOnly: iconsOnly);
     }
     if (SessionScope.of(context).user?.platformAdmin == true) {
@@ -468,8 +468,10 @@ class _NavList extends StatelessWidget {
     ];
   }
 
-  List<_NavSpec> _bankNav(BuildContext context, Uri uri, AppCopy copy, int queueCount, String role) {
+  List<_NavSpec> _bankNav(BuildContext context, Uri uri, AppCopy copy, BankProfile bank) {
     final path = uri.path;
+    final queueCount = bank.queueCount;
+    final role = bank.role;
     return [
       _NavSpec(
         key: const Key('nav-bank-queue'),
@@ -478,6 +480,14 @@ class _NavList extends StatelessWidget {
         location: '/bank/queue',
         selected: path.startsWith('/bank/queue') || path.startsWith('/bank/tranches'),
         badge: queueCount > 0 ? '$queueCount' : null,
+      ),
+      _NavSpec(
+        key: const Key('nav-bank-applications'),
+        label: Tx.of(context)('Заявки', 'Applications', 'Arizalar'),
+        icon: Icons.assignment_outlined,
+        location: '/bank/applications',
+        selected: path.startsWith('/bank/applications'),
+        badge: bank.applicationsNew > 0 ? '${bank.applicationsNew}' : null,
       ),
       _NavSpec(
         key: const Key('nav-bank-portfolio'),
@@ -725,6 +735,7 @@ Widget _bankBar(BuildContext context, BankProfile bank) {
     '/bank/inspections' => copy.bankInspections,
     '/bank/rules' => copy.bankRules,
     _ when path.startsWith('/bank/objects') => copy.projects,
+    _ when path.startsWith('/bank/applications') => Tx.of(context)('Заявки на финансирование', 'Financing applications', 'Moliyalashtirish arizalari'),
     _ when path.startsWith('/bank/developers') => copy.bankDevelopers,
     _ when path.startsWith('/bank/reports') => copy.bankReports,
     _ => copy.queue,

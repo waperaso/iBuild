@@ -393,6 +393,47 @@ void main() {
       expect(again.status, 409);
       expect(again.body!['error'], 'closed');
     });
+
+    test('the committee votes by the quorum of its group, a refusal too', () async {
+      // The bank asks four of the committee; the route takes it on entering approval.
+      await db.owner.execute(Sql.named('''
+        UPDATE bank_groups SET required_approvals = 4
+        WHERE code = 'committee' AND bank_id = (SELECT bank_id FROM bank_tranches WHERE id = @id::uuid)
+      '''), parameters: {'id': id});
+      await db.owner.execute(Sql.named(
+          "UPDATE bank_approval_steps SET required_approvals = 1 WHERE tranche_id = @id::uuid AND code = 'committee'"),
+          parameters: {'id': id});
+      final current = await card(specialist);
+      final certificate = openCheck(current, 'certificate');
+      expect((await post(
+        specialist,
+        '/api/bank/tranches/$id/checks/${certificate['id']}/waive',
+        {'reason': 'outside_system', 'comment': 'Сертификат получен на бумаге'},
+      )).status, 200);
+      expect((await decide(specialist, id, 'partial')).status, 200);
+      final head = await signIn('a.head1');
+      expect(step(await approval(head, id), 'committee')['required'], 4);
+      // Back to three before anyone votes: the next round takes it.
+      await db.owner.execute(Sql.named(
+          "UPDATE bank_groups SET required_approvals = 3 WHERE code = 'committee'"));
+      expect((await vote(head, id, 'return', comment: 'Уточните кворум')).status, 200);
+      expect((await decide(specialist, id, 'partial')).status, 200);
+      expect((await vote(head, id, 'approve')).status, 200);
+      expect(step(await approval(head, id), 'committee')['required'], 3);
+
+      // Four are present (one is on leave). One refusal leaves three who can
+      // still approve: the tranche keeps voting.
+      final refused = await vote(await signIn('a.committee1'), id, 'reject', comment: 'Против');
+      expect(refused.status, 200);
+      expect((refused.body!['approval'] as Map)['outcome'], isNull);
+      expect((refused.body!['approval'] as Map)['stage'], 'approval');
+      expect((await vote(await signIn('a.committee2'), id, 'approve')).status, 200);
+      // A second refusal: one approval and one voter left can no longer make three.
+      final closed = await vote(await signIn('a.committee3'), id, 'reject', comment: 'Против');
+      expect(closed.status, 200);
+      expect((closed.body!['approval'] as Map)['outcome'], 'rejected');
+      expect((await vote(await signIn('a.committee5'), id, 'approve')).status, 409);
+    });
   });
 }
 

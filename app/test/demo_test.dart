@@ -17,10 +17,11 @@ void main() {
     for (final role in [
       'developer', 'contractor', 'tech',
       'bank', 'bank_expert', 'bank_head', 'bank_committee', 'bank_risk', 'bank_admin',
-      'admin',
     ]) {
       expect(find.byKey(Key('demo-$role')), findsOneWidget, reason: role);
     }
+    // The platform administrator sees every company, so it is never a demo.
+    expect(find.byKey(const Key('demo-admin')), findsNothing);
     expect(find.byKey(const Key('demo-strip')), findsNothing);
 
     await tester.tap(find.byKey(const Key('demo-developer')));

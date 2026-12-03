@@ -9,6 +9,7 @@ import '../money.dart';
 import '../session_scope.dart';
 import '../theme.dart';
 import '../widgets.dart';
+import 'financing_screens.dart';
 import 'loan_panels.dart';
 
 class ProjectReady {
@@ -85,7 +86,7 @@ class _ProjectScreenState extends State<ProjectScreen> {
     final requested = int.tryParse(
       GoRouterState.of(context).uri.queryParameters['tab'] ?? '',
     );
-    if (requested != null && requested >= 0 && requested <= 4 && requested != _tab) {
+    if (requested != null && requested >= 0 && requested <= 5 && requested != _tab) {
       _tab = requested;
     }
     if (_started) return;
@@ -165,6 +166,8 @@ class _ProjectScreenState extends State<ProjectScreen> {
       );
     }
     final project = _project!;
+    // Financing is the developer's business: not the contractor's nor the inspector's.
+    final financing = project.myRole == AppRole.director || project.myRole == AppRole.developer;
     return ScreenScroll(
       children: [
         Align(
@@ -278,6 +281,7 @@ class _ProjectScreenState extends State<ProjectScreen> {
               (2, copy.inspections),
               (3, copy.documents),
               (4, copy.people),
+              if (financing) (5, copy.pick('Финансирование', 'Financing', 'Moliyalashtirish')),
             ])
               _SectionTab(
                 key: Key('project-tab-$index'),
@@ -315,6 +319,7 @@ class _ProjectScreenState extends State<ProjectScreen> {
             firms: _firms,
             onChanged: _load,
           ),
+        if (_tab == 5 && financing) FinancingPanel(projectId: project.id),
       ],
     );
   }
@@ -452,7 +457,7 @@ class BudgetSection extends StatelessWidget {
             child: TextButton(
               key: const Key('connect-bank'),
               style: backLinkStyle,
-              onPressed: () => _connectBank(context),
+              onPressed: () => context.go('/projects/${project.id}?tab=5'),
               child: Text(copy.connectBank),
             ),
           ),
@@ -537,61 +542,6 @@ class BudgetSection extends StatelessWidget {
         ),
       ],
     );
-  }
-
-  Future<void> _connectBank(BuildContext context) async {
-    final inn = TextEditingController();
-    String? error;
-    await showPlainDialog<void>(
-      context: context,
-      builder: (dialogContext) {
-        return StatefulBuilder(
-          builder: (context, setState) {
-            final copy = LocaleScope.copy(context);
-            return AlertDialog(
-              title: Text(copy.connectBank),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  TextField(
-                    key: const Key('connect-bank-inn'),
-                    controller: inn,
-                    decoration: InputDecoration(labelText: copy.bankInn),
-                  ),
-                  if (error != null) ...[
-                    const SizedBox(height: AppSpacing.md),
-                    Text(copy.known(error!), style: TextStyle(color: context.colors.danger)),
-                  ],
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.of(dialogContext).pop(),
-                  child: Text(copy.cancel),
-                ),
-                PrimaryButton(
-                  key: const Key('connect-bank-save'),
-                  label: copy.save,
-                  onPressed: () async {
-                    try {
-                      await SessionScope.of(context).api.postJson(
-                        '/api/projects/${project.id}/bank',
-                        {'inn': inn.text.trim()},
-                      );
-                      if (dialogContext.mounted) Navigator.of(dialogContext).pop();
-                      await onChanged();
-                    } on ApiException catch (failure) {
-                      setState(() => error = failure.message);
-                    }
-                  },
-                ),
-              ],
-            );
-          },
-        );
-      },
-    );
-    inn.dispose();
   }
 
   Future<void> _addSource(BuildContext context) async {

@@ -53,6 +53,7 @@ class BankProfile {
     required this.queueCount,
     required this.trancheCount,
     required this.waitingAmount,
+    this.applicationsNew = 0,
   });
 
   final String id;
@@ -65,6 +66,9 @@ class BankProfile {
   final int trancheCount;
   final String waitingAmount;
 
+  /// Financing applications that came to the bank and nobody opened yet.
+  final int applicationsNew;
+
   factory BankProfile.fromJson(Map<String, dynamic> json) {
     return BankProfile(
       id: json['id'] as String,
@@ -76,6 +80,7 @@ class BankProfile {
       queueCount: json['queueCount'] as int? ?? 0,
       trancheCount: json['trancheCount'] as int? ?? 0,
       waitingAmount: json['waitingAmount'] as String? ?? '0.00',
+      applicationsNew: json['applicationsNew'] as int? ?? 0,
     );
   }
 }
@@ -567,6 +572,7 @@ class FundingRequest {
     this.lineAvailable,
     this.planSet = true,
     this.bankHold = '',
+    this.bankLed = false,
   });
 
   final String id;
@@ -579,6 +585,9 @@ class FundingRequest {
   final String status;
   /// What stops the money at the bank: 'returned', 'paused', 'control' or ''.
   final String bankHold;
+  /// The bank finances the object: it decides and pays this tranche in its own
+  /// cabinet, so the old approve and payment steps are not offered here.
+  final bool bankLed;
   final bool mine;
   final int version;
   final List<RequestFile> files;
@@ -623,6 +632,7 @@ class FundingRequest {
       lineAvailable: json['lineAvailable'] as String?,
       planSet: json['planSet'] as bool? ?? true,
       bankHold: json['bankHold'] as String? ?? '',
+      bankLed: json['bankLed'] as bool? ?? false,
       files: [
         for (final item in raw) RequestFile.fromJson(item as Map<String, dynamic>),
       ],
