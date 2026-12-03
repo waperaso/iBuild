@@ -1256,7 +1256,7 @@ Future<Response> _notices(Request request, AppDatabase db) async {
       WHERE (
           EXISTS (
             SELECT 1 FROM users u
-            WHERE u.id = @user::uuid AND u.platform_admin
+            WHERE u.id = @user::uuid AND u.platform_admin AND NOT u.is_demo
           )
           AND fr.status IN ('draft', 'submitted', 'approved', 'rejected')
         )

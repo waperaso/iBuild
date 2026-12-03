@@ -522,6 +522,7 @@ Future<void> _partial(Session tx, String id, BankActor actor, _State state, Stri
     '''),
     parameters: {'id': id, 'user': actor.userId, 'label': actor.name},
   );
+  await bankCopyQuorum(tx, id);
   await tx.execute(
     Sql.named('''
       UPDATE bank_tranches

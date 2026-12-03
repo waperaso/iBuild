@@ -259,6 +259,10 @@ abstract class Api {
   });
   Future<Uint8List?> projectPhoto(String projectId);
   Future<Uint8List?> changePhoto(String changeId);
+
+  /// Bytes of a file the signed-in user may open, such as a tranche photo.
+  /// Null when the file is gone.
+  Future<Uint8List?> fileBytes(String path);
   Future<List<ProjectChange>> moderationQueue();
   Future<void> approveProjectChange(String id);
   Future<void> rejectProjectChange({required String id, required String note});

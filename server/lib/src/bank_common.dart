@@ -324,6 +324,25 @@ Future<void> bankRecomputeCommittee(Session tx, String trancheId) async {
   );
 }
 
+/// The approval steps of a tranche take the quorum its bank set for the group:
+/// the heads of department for the head step, the credit committee for the
+/// committee step. Copied when the tranche is made and again when it enters
+/// approval, so a vote is always counted against the bank's own setting and a
+/// change of the setting does not move a round that is already voting.
+Future<void> bankCopyQuorum(Session tx, String trancheId) async {
+  await tx.execute(
+    Sql.named('''
+      UPDATE bank_approval_steps s
+      SET required_approvals = g.required_approvals
+      FROM bank_tranches t
+      JOIN bank_groups g ON g.bank_id = t.bank_id
+      WHERE t.id = @id::uuid AND s.tranche_id = t.id AND s.status <> 'done'
+        AND g.code = CASE s.code WHEN 'head' THEN 'heads' WHEN 'committee' THEN 'committee' END
+    '''),
+    parameters: {'id': trancheId},
+  );
+}
+
 /// One line of the journal of the bank. Written in the same transaction as the
 /// change itself, so a change without a trace cannot happen.
 Future<void> bankAudit(

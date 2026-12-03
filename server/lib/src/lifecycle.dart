@@ -23,6 +23,7 @@ const paymentFieldsMessage = 'Укажите дату и номер платеж
 const paymentProofMessage = 'Добавьте подтверждение платежа.';
 const paymentStatusMessage = 'Отметить выплату можно после одобрения банка.';
 const paymentReadyMessage = 'Подтверждение можно добавить, когда банк одобрил транш.';
+const bankLedMessage = 'Этот транш ведёт банк: решение и выплату он принимает в своём кабинете.';
 const paymentAttachedMessage = 'Подтверждение уже добавлено.';
 const withdrawMessage = 'Одобрение можно отменить, пока выплата не отмечена.';
 const unpaidConfirmMessage = 'Подтвердите, что платёж ещё не ушёл.';
@@ -197,7 +198,7 @@ Future<LifeReply> directorApprove(
     key: key,
     fingerprint: fingerprint,
     role: 'observer',
-    work: (session) => _move(
+    work: (session) async => await _bankLed(session, requestId) ?? await _move(
         session,
         userId: userId,
         requestId: requestId,
@@ -271,7 +272,7 @@ Future<LifeReply> recordPayment(
     key: key,
     fingerprint: fingerprint,
     role: 'observer',
-    work: (session) => _pay(
+    work: (session) async => await _bankLed(session, requestId) ?? await _pay(
       session,
       userId: userId,
       requestId: requestId,
@@ -302,6 +303,8 @@ Future<LifeReply> withdrawApproval(
     fingerprint: fingerprint,
     role: 'observer',
     work: (session) async {
+      final led = await _bankLed(session, requestId);
+      if (led != null) return led;
       final current = await _lockedRequest(session, requestId);
       if (current == null) return _fail(404, 'not_found', 'Транш не найден.');
       if (current.version != version || current.status != 'approved') {
@@ -1076,6 +1079,17 @@ Future<void> _remember(
       'body': reply.body,
     },
   );
+}
+
+/// The bank decides and pays a draw of an object it finances, so the old way
+/// of a draw is closed for it on the developer side.
+Future<LifeReply?> _bankLed(Session session, String requestId) async {
+  final rows = await session.execute(
+    Sql.named('SELECT request_bank_led(@id::uuid)'),
+    parameters: {'id': requestId},
+  );
+  if (rows.isNotEmpty && rows.first.first == true) return _fail(409, 'bank_led', bankLedMessage);
+  return null;
 }
 
 LifeReply _fail(int status, String error, String message, {String? available}) {

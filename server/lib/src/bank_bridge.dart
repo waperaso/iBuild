@@ -350,18 +350,10 @@ String _centsText(BigInt cents) {
 Future<String> _create(Session tx, Map<String, Object?> head, String bankId) async {
   final requestId = head['id']! as String;
   final projectId = head['project_id']! as String;
-  final inspectedRows = await tx.execute(
-    Sql.named('''
-      SELECT EXISTS (
-        SELECT 1 FROM draw_lines
-        WHERE request_id = @id::uuid AND inspector_percent IS NOT NULL
-      )
-    '''),
-    parameters: {'id': requestId},
-  );
-  final inspected = inspectedRows.first[0] == true;
-  final stage = inspected ? 'specialist' : 'inspection';
-  final role = inspected ? 'specialist' : 'expert';
+  // A new tranche always waits for the bank's expert. A readiness percent the
+  // developer's side wrote into its own lines does not skip that visit.
+  const stage = 'inspection';
+  const role = 'expert';
   final holder = await tx.execute(
     Sql.named('''
       SELECT s.user_id::text, u.name
@@ -409,10 +401,8 @@ Future<String> _create(Session tx, Map<String, Object?> head, String bankId) asy
     parameters: {'bank': bankId},
   );
   final submitted = head['submitted_at'] as DateTime;
-  final label = inspected ? 'Решение специалиста' : 'Осмотр эксперта';
-  final holderLabel = holderName.isEmpty
-      ? ''
-      : (inspected ? '$holderName, кредитный специалист' : '$holderName, эксперт');
+  const label = 'Осмотр эксперта';
+  final holderLabel = holderName.isEmpty ? '' : '$holderName, эксперт';
   final rows = await tx.execute(
     Sql.named('''
       INSERT INTO bank_tranches (
@@ -460,6 +450,7 @@ Future<String> _create(Session tx, Map<String, Object?> head, String bankId) asy
     '''),
     parameters: {'id': id},
   );
+  await bankCopyQuorum(tx, id);
   return id;
 }
 
@@ -476,10 +467,13 @@ Future<List<RuleLine>> _syncLines(Session tx, String trancheId, String requestId
              bi.title AS title,
              to_char(dl.requested - dl.retainage_withheld + dl.retainage_released, $bankMoneyFormat) AS net,
              to_char(dl.stored_materials, $bankMoneyFormat) AS stored,
-             COALESCE(be.percent, dl.inspector_percent) AS percent,
-             to_char(COALESCE(be.recommend, dl.inspector_recommend), $bankMoneyFormat) AS recommend,
-             CASE WHEN be.percent IS NOT NULL THEN '' ELSE dl.inspector_risk END AS risk,
-             COALESCE(be.comment, dl.inspector_comment) AS note,
+             -- Only the bank's own expert confirms work. What the developer or
+             -- its site supervisor reported stays their document, never the
+             -- ceiling of the payout.
+             be.percent AS percent,
+             to_char(be.recommend, $bankMoneyFormat) AS recommend,
+             '' AS risk,
+             be.comment AS note,
              CASE WHEN bi.plan_set THEN to_char(bi.planned_amount, $bankMoneyFormat) END AS plan,
              cf.name AS firm,
              cf.license_until AS license_until,
@@ -491,18 +485,15 @@ Future<List<RuleLine>> _syncLines(Session tx, String trancheId, String requestId
                WHERE o.budget_item_id = dl.budget_item_id
                  AND f.id <> dl.request_id AND f.status IN ('approved', 'paid')
              ), 0), $bankMoneyFormat) AS issued_before,
-             (SELECT il.percent FROM inspection_lines il
-              JOIN inspections i ON i.id = il.inspection_id
-              WHERE il.budget_item_id = dl.budget_item_id
-                AND i.status = 'reported'
-                AND i.request_id IS DISTINCT FROM dl.request_id
-              ORDER BY i.created_at DESC LIMIT 1) AS previous_percent,
-             COALESCE(be.expert, (SELECT u.name FROM inspections i JOIN users u ON u.id = i.author_user_id
-              WHERE i.request_id = dl.request_id AND i.status = 'reported'
-              ORDER BY i.created_at DESC LIMIT 1)) AS expert_name,
-             COALESCE(be.done_on, (SELECT i.created_at::date FROM inspections i
-              WHERE i.request_id = dl.request_id AND i.status = 'reported'
-              ORDER BY i.created_at DESC LIMIT 1)) AS expert_date,
+             (SELECT pbil.percent FROM bank_inspection_lines pbil
+              JOIN bank_inspections pbis ON pbis.id = pbil.inspection_id
+              WHERE pbil.budget_item_id = dl.budget_item_id
+                AND pbis.status = 'done'
+                AND pbis.tranche_id IS DISTINCT FROM @tranche::uuid
+                AND pbis.bank_id = (SELECT t.bank_id FROM bank_tranches t WHERE t.id = @tranche::uuid)
+              ORDER BY pbis.completed_on DESC NULLS LAST, pbis.created_at DESC LIMIT 1) AS previous_percent,
+             be.expert AS expert_name,
+             be.done_on AS expert_date,
              (SELECT to_char(SUM(p.amount), $bankMoneyFormat) FROM payables p
               WHERE p.request_id = dl.request_id AND p.budget_item_id = dl.budget_item_id) AS payables_sum
       FROM (

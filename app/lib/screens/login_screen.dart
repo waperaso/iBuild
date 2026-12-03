@@ -7,12 +7,12 @@ import '../session_scope.dart';
 import '../theme.dart';
 import '../widgets.dart';
 
-/// Roles offered as read-only demo buttons, by side: the developer's people, the
-/// bank's cabinet role by role, and the platform administrator.
+/// Roles offered as read-only demo buttons, by side: the developer's people and
+/// the bank's cabinet role by role. The platform administrator is never a demo
+/// button: that account reaches every company.
 const demoRoleGroups = <(String, List<String>)>[
   ('developer', ['developer', 'contractor', 'tech']),
   ('bank', ['bank', 'bank_expert', 'bank_head', 'bank_committee', 'bank_risk', 'bank_admin']),
-  ('platform', ['admin']),
 ];
 final demoRolesShown = [for (final group in demoRoleGroups) ...group.$2];
 

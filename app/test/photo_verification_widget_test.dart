@@ -10,7 +10,7 @@ import 'bank_fixtures.dart';
 import 'support.dart';
 
 void main() {
-  testWidgets('PhotoMetaPanel renders verified EXIF, SHA-256, geolocation and distance', (tester) async {
+  testWidgets('PhotoMetaPanel shows the verdict and hides the checksum, coordinates and EXIF', (tester) async {
     const file = RequestFile(
       id: 'photo-1',
       kind: 'photo',
@@ -46,10 +46,10 @@ void main() {
 
     expect(find.text('Фото подтверждено'), findsOneWidget);
     expect(find.text('Снято на камеру'), findsOneWidget);
-    expect(find.textContaining('Apple iPhone 15 Pro'), findsOneWidget);
-    expect(find.textContaining('SHA-256: a3f1b2c4d5e6'), findsOneWidget);
-    expect(find.textContaining('41.311120, 69.240590'), findsOneWidget);
-    expect(find.textContaining('18 м от объекта'), findsOneWidget);
+    expect(find.textContaining('м от объекта'), findsNothing);
+    expect(find.textContaining('Apple iPhone 15 Pro'), findsNothing);
+    expect(find.textContaining('SHA-256'), findsNothing);
+    expect(find.textContaining('41.31'), findsNothing);
   });
 
   testWidgets('PhotoMetaPanel renders anti-spoofing alert flags for duplicate and far photo', (tester) async {
@@ -78,7 +78,7 @@ void main() {
     );
 
     expect(find.text('Требует проверки'), findsOneWidget);
-    expect(find.textContaining('4.2 км от объекта'), findsOneWidget);
+    expect(find.textContaining('км от объекта'), findsNothing);
     expect(find.textContaining('Дубликат фото'), findsOneWidget);
     expect(find.textContaining('Координаты фото далеко от объекта'), findsOneWidget);
     expect(find.textContaining('Расхождение между EXIF GPS и геолокацией устройства'), findsOneWidget);
@@ -105,7 +105,7 @@ void main() {
     expect(button.onPressed, isNull);
   });
 
-  testWidgets('BankTrancheScreen displays site photos with EXIF and SHA-256 forensics', (tester) async {
+  testWidgets('BankTrancheScreen shows each site photo with its verdict only', (tester) async {
     final api = await pumpIBuild(tester, user: bankUser(), projects: const []);
     api.bankCard = sampleBankTranche(
       sitePhotos: const [
@@ -132,7 +132,9 @@ void main() {
 
     expect(find.byKey(const Key('bank-site-photos')), findsOneWidget);
     expect(find.textContaining('Фотофиксация с объекта (1)'), findsOneWidget);
-    expect(find.textContaining('SHA-256: 112233445566'), findsOneWidget);
-    expect(find.textContaining('Apple iPhone 15 Pro'), findsOneWidget);
+    expect(find.byKey(const Key('bank-site-photo-preview-site-photo-1')), findsOneWidget);
+    expect(find.text('Фото подтверждено'), findsOneWidget);
+    expect(find.textContaining('SHA-256'), findsNothing);
+    expect(find.textContaining('Apple iPhone 15 Pro'), findsNothing);
   });
 }

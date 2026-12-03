@@ -838,6 +838,14 @@ class HttpApiClient implements Api {
   }
 
   @override
+  Future<Uint8List?> fileBytes(String path) async {
+    final response = await _send('GET', path);
+    if (response.statusCode == 404) return null;
+    if (response.statusCode >= 400) _ok(response);
+    return response.bodyBytes;
+  }
+
+  @override
   Future<Uint8List?> changePhoto(String changeId) async {
     final response = await _send('GET', '/api/project-changes/$changeId/photo');
     if (response.statusCode == 404) return null;

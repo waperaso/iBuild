@@ -784,6 +784,9 @@ class FakeApi implements Api {
   Future<Uint8List?> changePhoto(String changeId) async => null;
 
   @override
+  Future<Uint8List?> fileBytes(String path) async => null;
+
+  @override
   Future<List<ProjectChange>> moderationQueue() async => changes;
 
   @override

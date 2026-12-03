@@ -733,7 +733,7 @@ class AppDatabase {
         WHERE m.user_id IS NOT NULL
            OR EXISTS (
              SELECT 1 FROM users u
-             WHERE u.id = @userId::uuid AND u.platform_admin
+             WHERE u.id = @userId::uuid AND u.platform_admin AND NOT u.is_demo
            )
         ORDER BY p.name
       '''),
@@ -772,7 +772,7 @@ class AppDatabase {
             m.user_id IS NOT NULL
             OR EXISTS (
               SELECT 1 FROM users u
-              WHERE u.id = @userId::uuid AND u.platform_admin
+              WHERE u.id = @userId::uuid AND u.platform_admin AND NOT u.is_demo
             )
           )
       '''),
@@ -811,7 +811,7 @@ class AppDatabase {
             AND (
               EXISTS (
                 SELECT 1 FROM users u
-                WHERE u.id = @userId::uuid AND u.platform_admin
+                WHERE u.id = @userId::uuid AND u.platform_admin AND NOT u.is_demo
               )
               OR EXISTS (
                 SELECT 1 FROM project_members m
@@ -2114,6 +2114,7 @@ class RequestRecord {
     this.decision,
     this.fundingPaused = false,
     this.bankHold = '',
+    this.bankLed = false,
     this.linePlan = moneyZero,
     this.lineReserved = moneyZero,
     this.linePaid = moneyZero,
@@ -2148,6 +2149,10 @@ class RequestRecord {
   final String? decision;
   final bool fundingPaused;
   final String bankHold;
+
+  /// The bank finances the object: it decides and pays this draw in its own
+  /// cabinet, and the old approve, payment and withdraw steps are closed.
+  final bool bankLed;
   final String linePlan;
   final String lineReserved;
   final String linePaid;
@@ -2181,6 +2186,7 @@ class RequestRecord {
     'decision': decision,
     'fundingPaused': fundingPaused,
     'bankHold': bankHold,
+    'bankLed': bankLed,
     'linePlan': linePlan,
     'lineReserved': lineReserved,
     'linePaid': linePaid,
@@ -2274,6 +2280,7 @@ const requestTrancheColumns = '''
   COALESCE(fr.decision, '') AS decision,
   p.funding_paused AS funding_paused,
   draw_bank_hold(fr.id) AS bank_hold,
+  request_bank_led(fr.id) AS bank_led,
   to_char(CASE WHEN bi.plan_set THEN bi.planned_amount ELSE 0 END, 'FM999999999999990.00') AS line_plan,
   to_char(CASE WHEN bi.plan_set THEN line_hold(fr.budget_item_id, ARRAY['submitted', 'tech_approved', 'approved']) ELSE 0 END, 'FM999999999999990.00') AS line_reserved,
   to_char(CASE WHEN bi.plan_set THEN line_hold(fr.budget_item_id, ARRAY['paid']) ELSE 0 END, 'FM999999999999990.00') AS line_paid,
@@ -2324,7 +2331,7 @@ const _requestVisible = '''
   (
     EXISTS (
       SELECT 1 FROM users u
-      WHERE u.id = @userId::uuid AND u.platform_admin
+      WHERE u.id = @userId::uuid AND u.platform_admin AND NOT u.is_demo
     )
     OR (
       m.user_id IS NOT NULL
@@ -2370,6 +2377,7 @@ RequestRecord _requestFromMap(Map<String, dynamic> map, String userId) {
     decision: (map['decision'] as String?)?.isEmpty == true ? null : map['decision'] as String?,
     fundingPaused: _asBool(map['funding_paused']),
     bankHold: map['bank_hold'] as String? ?? '',
+    bankLed: map['bank_led'] == true,
     linePlan: map['line_plan'] as String? ?? moneyZero,
     lineReserved: map['line_reserved'] as String? ?? moneyZero,
     linePaid: map['line_paid'] as String? ?? moneyZero,

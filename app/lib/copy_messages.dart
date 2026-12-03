@@ -784,6 +784,11 @@ const _knownMessages = <_Row>[
     'Tasdiqni bank transhni ma’qullagandan keyin qo‘shish mumkin.',
   ),
   (
+    'Этот транш ведёт банк: решение и выплату он принимает в своём кабинете.',
+    'The bank leads this tranche: it decides and pays it in its own cabinet.',
+    'Bu transhni bank yuritadi: qaror va to‘lovni o‘z kabinetida qabul qiladi.',
+  ),
+  (
     'Подтверждение уже добавлено.',
     'The confirmation is already added.',
     'Tasdiq allaqachon qo‘shilgan.',

@@ -388,6 +388,45 @@ Future<void> _vote(
   );
 
   if (vote == 'reject') {
+    // One voice does not close the tranche: it closes when the refusals reach
+    // the quorum of the group, or when those who may still vote can no longer
+    // bring the approvals up to it.
+    final tally = await tx.execute(
+      Sql.named('''
+        SELECT
+          count(*) FILTER (WHERE vote = 'reject') AS rejected,
+          count(*) FILTER (WHERE vote = 'approve') AS approved
+        FROM bank_approval_votes
+        WHERE step_id = @step::uuid AND round = @round
+      '''),
+      parameters: {'step': current['id'], 'round': round},
+    );
+    final left = await tx.execute(
+      Sql.named('''
+        SELECT count(*)
+        FROM bank_groups g
+        JOIN bank_group_members m ON m.group_id = g.id
+        JOIN bank_staff st ON st.user_id = m.user_id
+        WHERE g.bank_id = @bank::uuid AND g.code = @group AND st.active
+          AND (st.on_leave_until IS NULL
+               OR st.on_leave_until < (now() AT TIME ZONE 'Asia/Tashkent')::date)
+          AND m.user_id IS DISTINCT FROM @preparer::uuid
+          AND NOT EXISTS (
+            SELECT 1 FROM bank_approval_votes v
+            WHERE v.step_id = @step::uuid AND v.round = @round AND v.user_id = m.user_id)
+      '''),
+      parameters: {
+        'bank': actor.bankId,
+        'group': groupCode,
+        'preparer': preparerId,
+        'step': current['id'],
+        'round': round,
+      },
+    );
+    final required = bankInt(current['required_approvals']);
+    final rejected = bankInt(tally.first[0]);
+    final approved = bankInt(tally.first[1]);
+    if (rejected < required && approved + bankInt(left.first[0]) >= required) return;
     await tx.execute(
       Sql.named('''
         UPDATE bank_tranches

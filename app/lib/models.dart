@@ -572,6 +572,7 @@ class FundingRequest {
     this.lineAvailable,
     this.planSet = true,
     this.bankHold = '',
+    this.bankLed = false,
   });
 
   final String id;
@@ -584,6 +585,9 @@ class FundingRequest {
   final String status;
   /// What stops the money at the bank: 'returned', 'paused', 'control' or ''.
   final String bankHold;
+  /// The bank finances the object: it decides and pays this tranche in its own
+  /// cabinet, so the old approve and payment steps are not offered here.
+  final bool bankLed;
   final bool mine;
   final int version;
   final List<RequestFile> files;
@@ -628,6 +632,7 @@ class FundingRequest {
       lineAvailable: json['lineAvailable'] as String?,
       planSet: json['planSet'] as bool? ?? true,
       bankHold: json['bankHold'] as String? ?? '',
+      bankLed: json['bankLed'] as bool? ?? false,
       files: [
         for (final item in raw) RequestFile.fromJson(item as Map<String, dynamic>),
       ],

@@ -862,7 +862,7 @@ class _RequestScreenState extends State<RequestScreen> {
             ),
           ),
         ],
-        if (_isBank && (request.status == 'submitted' || request.status == 'tech_approved')) ...[
+        if (_isBank && !request.bankLed && (request.status == 'submitted' || request.status == 'tech_approved')) ...[
           const SizedBox(height: AppSpacing.lg),
           if (_techNote(request) != null) ...[
             Text(copy.eventAction('tech_approved')),
@@ -899,7 +899,7 @@ class _RequestScreenState extends State<RequestScreen> {
             ),
           ),
         ],
-        if (_isBank && request.status == 'approved') ...[
+        if (_isBank && !request.bankLed && request.status == 'approved') ...[
           const SizedBox(height: AppSpacing.lg),
           IBuildCard(
             child: Column(
@@ -974,11 +974,15 @@ class _RequestScreenState extends State<RequestScreen> {
             ),
           ),
         ],
-        if (!_isBank && request.status == 'tech_approved') ...[
+        if ((!_isBank || request.bankLed) && request.status == 'tech_approved') ...[
           const SizedBox(height: AppSpacing.lg),
           Text(copy.waitingForBank),
         ],
-        if (!_isBank && request.status == 'approved') ...[
+        if (request.bankLed && request.status == 'submitted') ...[
+          const SizedBox(height: AppSpacing.lg),
+          Text(copy.waitingForBankNow),
+        ],
+        if ((!_isBank || request.bankLed) && request.status == 'approved') ...[
           const SizedBox(height: AppSpacing.lg),
           Text(copy.waitingForRelease),
         ],

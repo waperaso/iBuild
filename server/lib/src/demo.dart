@@ -26,7 +26,6 @@ const demoLogins = <String, String>{
   'bank_committee': 'a.committee1',
   'bank_risk': 'a.risk',
   'bank_admin': 'a.bankadmin',
-  'admin': 'a.admin',
 };
 
 /// Company INNs written by the demo seed. Real companies never use them.
@@ -134,7 +133,9 @@ void mountDemo(
       final login = demoLogins[(body as Map<String, dynamic>)['role']];
       if (login == null) return jsonError(400, 'validation', 'Выберите роль для демо.');
       final user = await db.userByLogin(login);
-      if (user == null || !user.isDemo || !user.active) {
+      // A platform administrator never opens from a role button, even when
+      // someone adds one to the list by mistake.
+      if (user == null || !user.isDemo || !user.active || user.platformAdmin) {
         return jsonError(404, 'not_found', 'Демо сейчас недоступно.');
       }
       final sessionToken = randomToken();

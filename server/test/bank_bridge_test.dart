@@ -211,6 +211,18 @@ void main() {
         'pending',
       );
       expect(tranche.first[3], isNot(''));
+      // The committee step carries the quorum the bank set for its group.
+      expect(
+        (await rows('''
+          SELECT s.required_approvals = g.required_approvals, g.required_approvals
+          FROM bank_approval_steps s
+          JOIN bank_tranches t ON t.id = s.tranche_id
+          JOIN bank_groups g ON g.bank_id = t.bank_id AND g.code = 'committee'
+          WHERE s.tranche_id = @t::uuid AND s.code = 'committee'
+        ''', {'t': id}))
+            .single,
+        [true, greaterThan(1)],
+      );
       expect(
           (await rows(
                   'SELECT count(*) FROM bank_tranche_clock WHERE tranche_id = @t::uuid AND ended_at IS NULL',
@@ -218,6 +230,25 @@ void main() {
               .first
               .first,
           1);
+      // The old way of a draw is closed: whoever the developer put on the object
+      // cannot approve, record a payment or withdraw what the bank decides.
+      final version =
+          (await rows('SELECT version FROM funding_requests WHERE id = @r::uuid', {'r': drawId})).first.first;
+      for (final action in ['approve', 'pay', 'withdraw']) {
+        final call = await dev(specialist, 'POST', '/api/requests/$drawId/$action', {
+          'version': version,
+          'paidOn': '2026-10-20',
+          'paymentNumber': 'П-1',
+          'reason': 'мимо банка',
+          'unpaidConfirmed': true,
+        }, 'bypass-$action-0001');
+        expect(call.status, 409, reason: '$action ${jsonEncode(call.body)}');
+        expect(call.body!['error'], 'bank_led');
+      }
+      expect((await dev(director, 'GET', '/api/requests/$drawId')).body!['bankLed'], true);
+      expect(
+          (await rows('SELECT status FROM funding_requests WHERE id = @r::uuid', {'r': drawId})).first.first,
+          'submitted');
       // A repeated sync does not create a second tranche.
       await bankSyncRequest(db, drawId);
       expect(
@@ -226,18 +257,54 @@ void main() {
               .first,
           1);
 
-      // 2. The inspection of the expert: the tranche goes to the specialist, the rules speak.
+      // 2. The developer's own technical report does not stand in for the bank's
+      // expert: the tranche keeps waiting and nothing is confirmed by it.
       final report = await dev(tech, 'POST', '/api/projects/$projectId/inspections', {
         'requestId': drawId,
         'scheduledOn': '2026-10-20',
         'gateCode': '12',
         'note': 'ok',
         'lines': [
+          {'budgetItemId': concrete['id'], 'percent': '90.00', 'recommend': '500.00'},
+          {'budgetItemId': finish['id'], 'percent': '90.00', 'recommend': '400.00'},
+        ],
+      });
+      expect(report.status, 201);
+      expect(
+          (await rows('SELECT stage FROM bank_tranches WHERE id = @t::uuid', {'t': id})).first.first,
+          'inspection');
+      expect(
+          (await rows("SELECT to_char(sum(confirmed), 'FM990.00') FROM bank_tranche_lines WHERE tranche_id = @t::uuid",
+                  {'t': id}))
+              .first
+              .first,
+          '0.00');
+
+      // The bank's specialist plans the visit; only the assigned bank expert closes
+      // it, and his figures are what the bank pays against.
+      final planned = await dev(specialist, 'POST', '/api/bank/inspections', {
+        'projectId': projectId,
+        'scheduledOn': '2026-10-20',
+        'kind': 'control',
+        'trancheId': id,
+      });
+      expect(planned.status, 201, reason: jsonEncode(planned.body));
+      final expertLogin = (await rows(
+        'SELECT u.login FROM bank_inspections i JOIN users u ON u.id = i.expert_user_id WHERE i.id = @id::uuid',
+        {'id': planned.body!['id']},
+      )).single.first! as String;
+      final expert = await signIn(expertLogin);
+      final closed = await dev(expert, 'POST', '/api/bank/inspections/${planned.body!['id']}/complete', {
+        'risk': 'ok',
+        'recommendation': 'issue',
+        'note': 'ok',
+        'lines': [
           {'budgetItemId': concrete['id'], 'percent': '40.00', 'recommend': '400.00'},
           {'budgetItemId': finish['id'], 'percent': '10.00', 'recommend': '200.00'},
         ],
       });
-      expect(report.status, 201);
+      expect(closed.status, 200, reason: jsonEncode(closed.body));
+      expect(closed.body!['advanced'], true);
       expect(
           (await rows('SELECT stage FROM bank_tranches WHERE id = @t::uuid', {'t': id})).first.first,
           'specialist');
